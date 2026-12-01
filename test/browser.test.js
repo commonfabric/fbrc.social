@@ -79,11 +79,17 @@ test("a known Mac browser shows Opening Weaver, and the code leaves the address"
   await page.goto(origin + "/join" + QUERY + "#code=s3cret", { waitUntil: "commit" });
   await page.locator('[data-view="opening"]').waitFor({ state: "visible" });
   assert.equal(await page.evaluate(() => location.hash), "");
-  const web = await page.locator('[data-view="opening"] [data-web]').getAttribute("href");
+  const web = await page.locator(KEEP).getAttribute("href");
+  assert.equal(await page.locator(FORGET).getAttribute("href"), web);
   assert.equal(web, CONFIG.webWeaver + "/join" + QUERY + "#code=s3cret");
   assert.deepEqual(violations, []);
 
 });
+
+// The opening view's two ways on to the browser: continue with this link, or
+// say Weaver didn't open.
+const KEEP = '[data-view="opening"] [data-web][data-keep]';
+const FORGET = '[data-view="opening"] [data-web]:not([data-keep])';
 
 const stored = (page) => page.evaluate((k) => localStorage.getItem(k), CONFIG.storageKey);
 
@@ -107,7 +113,7 @@ async function openFromWebWeaver(t) {
 test("/open on a Mac says Opening Weaver and remembers nothing yet", async (t) => {
   const { page, violations } = await openFromWebWeaver(t);
   assert.equal(await stored(page), null);
-  const web = page.locator('[data-view="opening"] [data-web]');
+  const web = page.locator(KEEP);
   assert.equal(await web.getAttribute("href"), CONFIG.webWeaver + "/join" + QUERY + "#code=s3cret");
   assert.deepEqual(violations, []);
 });
@@ -132,9 +138,9 @@ test("closing the tab or going Back after /open remembers nothing", async (t) =>
 test("Continue in browser from /open remembers nothing, even if focus leaves after", async (t) => {
   const { page } = await openFromWebWeaver(t);
   // Stop the navigation so the page is still there to blur.
-  await page.locator('[data-view="opening"] [data-web]').evaluate((a) =>
+  await page.locator(KEEP).evaluate((a) =>
     a.addEventListener("click", (e) => e.preventDefault()));
-  await page.locator('[data-view="opening"] [data-web]').click();
+  await page.locator(KEEP).click();
   await blur(page);
   assert.equal(await stored(page), null);
 });
@@ -161,20 +167,42 @@ test("a browser wrongly known to have Weaver unsticks itself after one link", as
   assert.equal(next.url(), CONFIG.webWeaver + "/join" + QUERY + "#code=again");
 });
 
-test("Continue in browser forgets a Weaver remembered on false evidence", async (t) => {
+test("Weaver didn't open? forgets a Weaver remembered on false evidence", async (t) => {
   const { page } = await open(t, { known: true });
   await page.goto(origin + "/join" + QUERY + "#code=s3cret", { waitUntil: "commit" });
   await page.locator('[data-view="opening"]').waitFor({ state: "visible" });
   // A browser's "can't open this address" alert takes focus too.
   await blur(page);
   assert.equal(await stored(page), "1");
-  await page.locator('[data-view="opening"] [data-web]').click();
+  await page.locator(FORGET).click();
   await page.waitForURL(CONFIG.webWeaver + "/**");
 
   // The next link goes straight to Web Weaver.
   await page.goto(origin + "/join" + QUERY + "#code=again");
   await page.waitForURL(CONFIG.webWeaver + "/**");
   assert.equal(page.url(), CONFIG.webWeaver + "/join" + QUERY + "#code=again");
+});
+
+test("Continue in browser after Weaver opened keeps the next link going to Weaver", async (t) => {
+  const { page } = await open(t, { known: true });
+  const loom = "?host=https%3A%2F%2Festuary.example&space=did%3Akey%3Az6Mk1";
+  await page.goto(origin + "/space" + loom, { waitUntil: "commit" });
+  await page.locator('[data-view="opening"]').waitFor({ state: "visible" });
+  // Weaver came forward, and the person came back to read this one here.
+  await blur(page);
+  // Clicked in the page, with the navigation stopped so the page is still
+  // there to read. A pointer click lands nowhere while the fbrc: launch is
+  // pending in headless Chrome.
+  await page.locator(KEEP).evaluate((a) => {
+    a.addEventListener("click", (e) => e.preventDefault());
+    a.click();
+  });
+  assert.equal(await stored(page), "1");
+
+  // The next link still opens Weaver.
+  const next = await page.context().newPage();
+  await next.goto(origin + "/space" + loom, { waitUntil: "commit" });
+  await next.locator('[data-view="opening"]').waitFor({ state: "visible" });
 });
 
 test("an unknown path shows the home view and runs under the CSP", async (t) => {
@@ -222,7 +250,8 @@ test("a known Mac browser opens Weaver for /space, with Web Weaver's /space to c
   // The launch of fbrc:// keeps the page from ever reporting "load".
   await page.goto(origin + "/space" + SPACE, { waitUntil: "commit" });
   await page.locator('[data-view="opening"]').waitFor({ state: "visible" });
-  const web = await page.locator('[data-view="opening"] [data-web]').getAttribute("href");
+  const web = await page.locator(KEEP).getAttribute("href");
+  assert.equal(await page.locator(FORGET).getAttribute("href"), web);
   assert.equal(web, CONFIG.webWeaver + "/space" + SPACE);
   assert.deepEqual(violations, []);
 });
