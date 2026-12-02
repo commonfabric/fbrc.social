@@ -195,11 +195,15 @@ function run(w) {
     doc.querySelectorAll("[data-web]").forEach(function (a) {
       a.href = d.web || CONFIG.webWeaver;
       a.addEventListener("click", function () {
-        // Someone who continues in the browser didn't get Weaver this time,
-        // so stop sending their links to it; this also undoes a remember
-        // made on misleading evidence.
+        // Focus leaving after a choice of the browser is not the app.
         disarm();
-        write(false);
+        // Continuing in the browser is a choice for this link, and often
+        // follows Weaver having opened: it keeps what the launch earned,
+        // since the page can't tell that from the false evidence below,
+        // and a browser that forgets has no way back on a link to a loom.
+        // Only "Weaver didn't open?" forgets, which also undoes a remember
+        // made on misleading evidence (a "can't open" alert takes focus).
+        if (!a.hasAttribute("data-keep")) write(false);
       });
     });
     doc.querySelectorAll("[data-get-weaver]").forEach(function (a) {
