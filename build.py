@@ -2,8 +2,9 @@
 
 Every HTML page runs the same script, which reads its own path to decide what
 to do; only each page's preview (title, Open Graph tags, the heading shown
-without the script) differs. The page's Content-Security-Policy allows only its one inline script and
-one inline style, by hash, and no network connections, so nothing but this
+without the script) and whether it preconnects to Web Weaver differ. The
+page's Content-Security-Policy allows only its one inline script and one
+inline style, by hash, and no network connections, so nothing but this
 script ever runs while the invitation's code is in the address.
 """
 from __future__ import annotations
@@ -20,12 +21,14 @@ SRC = ROOT / "src"
 OUT = ROOT / "site"
 
 APPLE_APP_IDS = ["Z2F9QWVXN2.com.commontools.CommonFabricWeaver"]
-PAGES = ["index", "join", "open", "setup", "space", "404"]
+PAGES = ["index", "join", "open", "setup", "space", "index-join", "404"]
 
 # What a chat app's preview, and the page before its script runs, says a link
 # is. A space link grants nothing, so it is never called an invitation.
 PREVIEWS = {
     "space": ("A link to a loom", "Open it in Weaver or your browser."),
+    "index-join": ("An invitation to the pattern index",
+                   "Open it in Weaver to join."),
 }
 INVITATION_PREVIEW = ("An invitation to a loom", "Open it to join.")
 
@@ -53,7 +56,11 @@ def page(name: str) -> str:
     ])
     html = (SRC / "page.html").read_text()
     title, description = PREVIEWS.get(name, INVITATION_PREVIEW)
-    fields = {"CSP": csp, "WEB_WEAVER": web_weaver(), "TITLE": title,
+    # A pattern-index invitation never goes to Web Weaver, so its page opens
+    # no connection at all.
+    preconnect = "" if name == "index-join" else \
+        '<link rel="preconnect" href="' + web_weaver() + '">'
+    fields = {"CSP": csp, "PRECONNECT": preconnect, "TITLE": title,
               "DESCRIPTION": description}
     for key, value in fields.items():
         html = html.replace("{{" + key + "}}", value)
@@ -73,6 +80,7 @@ def apple_app_site_association() -> str:
                     {"/": "/join", "comment": "an invitation"},
                     {"/": "/open", "comment": "an invitation, opened from Web Weaver"},
                     {"/": "/space", "comment": "a link to a loom, which grants nothing"},
+                    {"/": "/index-join", "comment": "an invitation to the pattern index"},
                 ],
             }],
         },
@@ -90,7 +98,7 @@ def main() -> None:
     # check the built file, which is what Pages serves.
     built = json.loads((OUT / ".well-known" / "apple-app-site-association").read_text())
     paths = [c["/"] for c in built["applinks"]["details"][0]["components"]]
-    if paths != ["/join", "/open", "/space"]:
+    if paths != ["/join", "/open", "/space", "/index-join"]:
         raise SystemExit("apple-app-site-association: unexpected paths " + repr(paths))
     print("built", OUT)
 

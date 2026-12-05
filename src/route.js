@@ -30,17 +30,17 @@ function deviceOf(ua, platform, maxTouchPoints) {
   return "other";
 }
 
+var ROUTES = ["join", "open", "setup", "space", "index-join"];
+
 function routeOf(pathname) {
-  var p = pathname.replace(/\.html$/, "").replace(/\/+$/, "");
-  return p === "/join" || p === "/open" || p === "/setup" || p === "/space"
-    ? p.slice(1)
-    : "";
+  var p = pathname.replace(/\.html$/, "").replace(/\/+$/, "").slice(1);
+  return ROUTES.indexOf(p) === -1 ? "" : p;
 }
 
 // in: { pathname, search, hash, host, fresh, ua, platform, maxTouchPoints,
 //       known }
 // out: { view, redirect?, launch?, remember?, rememberOnLeave?, keepHash?,
-//        web?, link? }
+//        web?, weaver?, link? }
 //
 // remember: Weaver itself sent the browser here, so it has Weaver.
 // rememberOnLeave: forget Weaver, fire the launch, and remember it again only
@@ -97,9 +97,28 @@ function decide(i) {
   var web = CONFIG.webWeaver + "/join" + i.search + i.hash;
   var weaver = CONFIG.scheme + "://join" + i.search + i.hash;
 
-  // The code is removed from the address after the first visit, so a reload,
-  // a back button or a restored tab has nothing left to open.
+  // The code is removed from the address after the first visit to /join or
+  // /open, so a reload, a back button or a restored tab has nothing left to
+  // open; a link that lost it on the way has nothing either.
   if (!code) return { view: "stale" };
+
+  if (route === "index-join") {
+    // The pattern index's invitations are redeemed by Weaver alone, through
+    // the person's Common Fabric service, and nothing on the web can redeem
+    // them. So a browser on a Mac, iPhone or iPad tries Weaver when the link
+    // is opened, though one without Weaver may then say it can't open the
+    // address. An app's built-in browser often refuses to open other apps, so
+    // it only offers Weaver, as every browser does. The code stays in the
+    // address for a retry or another device.
+    var index = CONFIG.scheme + "://index-join" + i.search + i.hash;
+    return {
+      view: "index-join",
+      weaver: index,
+      launch: (device === "mac" || device === "ios") && i.fresh && !IN_APP.test(i.ua) ? index : null,
+      keepHash: true,
+    };
+  }
+
   // Nothing is launched here, and the app's own "Open in Safari/Chrome" menu
   // item takes the current address, so the code stays in it.
   if (IN_APP.test(i.ua)) return { view: "in-app", link: link, keepHash: true };
@@ -206,6 +225,11 @@ function run(w) {
         if (!a.hasAttribute("data-keep")) write(false);
       });
     });
+    if (d.weaver) {
+      doc.querySelectorAll("[data-weaver]").forEach(function (a) {
+        a.href = d.weaver;
+      });
+    }
     doc.querySelectorAll("[data-get-weaver]").forEach(function (a) {
       a.href = CONFIG.getWeaver;
     });

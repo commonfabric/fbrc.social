@@ -86,7 +86,7 @@ test("/open on a Mac tries Weaver and remembers it only once the page is left", 
 
 test("nothing but /setup remembers Weaver before there is evidence", () => {
   const cases = [];
-  for (const pathname of ["/join", "/open", "/setup", "/"]) {
+  for (const pathname of ["/join", "/open", "/setup", "/index-join", "/"]) {
     for (const [ua, maxTouchPoints] of [[UA.mac, 0], [UA.iphone, 5], [UA.android, 5], [UA.windows, 0]]) {
       for (const known of [true, false]) {
         const hash = pathname === "/setup" ? "#n=N1" : HASH;
@@ -243,5 +243,63 @@ test("/space naming no loom goes home rather than to Web Weaver", () => {
 test("/space is reached with or without .html or a trailing slash", () => {
   for (const pathname of ["/space", "/space.html", "/space/"]) {
     assert.equal(visitSpace({ pathname }).view, "redirect", pathname);
+  }
+});
+
+// An invitation to the pattern index, as `createInvite` writes it.
+const INDEX = "?invite=AbCdEfGhIjKlMnOpQrStUv&inviter=alice";
+
+function visitIndex(over) {
+  return visit(Object.assign({ pathname: "/index-join", search: INDEX }, over));
+}
+
+const INDEX_WEAVER = "fbrc://index-join" + INDEX + HASH;
+
+test("a Mac opens Weaver for an index invitation whatever this browser knows, keeps the code, and remembers nothing", () => {
+  for (const known of [true, false]) {
+    assert.deepEqual(visitIndex({ known }),
+      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER, keepHash: true });
+  }
+});
+
+test("an index invitation is only offered to Weaver on reload, back or restore", () => {
+  assert.deepEqual(visitIndex({ fresh: false, known: true }),
+    { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepHash: true });
+});
+
+test("an iPhone or iPad opens Weaver for an index invitation too", () => {
+  for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5]]) {
+    assert.deepEqual(visitIndex({ ua, maxTouchPoints }),
+      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER, keepHash: true }, ua);
+    assert.equal(visitIndex({ ua, maxTouchPoints, fresh: false }).launch, null, ua);
+  }
+});
+
+test("off Apple devices, an index invitation offers Weaver, launches nothing, and never goes to Web Weaver", () => {
+  for (const [ua, maxTouchPoints] of [[UA.android, 5], [UA.windows, 0]]) {
+    for (const known of [true, false]) {
+      assert.deepEqual(visitIndex({ ua, maxTouchPoints, known }),
+        { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepHash: true }, ua);
+    }
+  }
+});
+
+test("an index invitation in an in-app browser offers Weaver without launching it, code and all", () => {
+  assert.deepEqual(visitIndex({ ua: UA.instagram, maxTouchPoints: 5, known: true }),
+    { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepHash: true });
+});
+
+test("an index invitation with no code has nothing to open", () => {
+  for (const hash of ["", "#other=1"]) {
+    assert.deepEqual(visitIndex({ hash }), { view: "stale" }, hash);
+  }
+});
+
+test("/index-join is reached with or without .html or a trailing slash, and nothing near it is", () => {
+  for (const pathname of ["/index-join", "/index-join.html", "/index-join/"]) {
+    assert.equal(visitIndex({ pathname }).view, "index-join", pathname);
+  }
+  for (const pathname of ["/index-joinx", "/index", "/index-join/x", "/join/index-join"]) {
+    assert.equal(visitIndex({ pathname }).view, "home", pathname);
   }
 });

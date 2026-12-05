@@ -9,7 +9,7 @@
 <meta property="og:title" content="{{TITLE}}">
 <meta property="og:site_name" content="Common Fabric">
 <meta property="og:description" content="{{DESCRIPTION}}">
-<link rel="preconnect" href="{{WEB_WEAVER}}">
+{{PRECONNECT}}
 <script>{{SCRIPT}}</script>
 <style>{{STYLE}}</style>
 </head>
@@ -39,6 +39,15 @@
     <p class="link" data-link></p>
     <p><button class="primary" data-copy>Copy link</button></p>
   </section>
+  <section data-view="index-join" hidden>
+    <h1>Join the pattern index in Weaver</h1>
+    <p>If your browser asks, choose Open.</p>
+    <p><a class="primary" data-weaver>Open in Weaver</a></p>
+    <p>If your browser says it can't open the address, this device doesn't
+      have Weaver yet. If nothing opens, open this link in Safari or Chrome,
+      or on a Mac, iPhone or iPad that has Weaver.</p>
+    <p><a data-get-weaver>Get Weaver</a></p>
+  </section>
   <section data-view="setup" hidden>
     <h1>Links will open in Weaver</h1>
     <p>Links in this browser profile will now open Weaver. If the browser asks,
@@ -49,8 +58,9 @@
     <p>Start it again from Weaver.</p>
   </section>
   <section data-view="stale" hidden>
-    <h1>This link has been opened already</h1>
-    <p>Open it again from the message it came in.</p>
+    <h1>This link has nothing left to open</h1>
+    <p>Open it again from the message it came in. If that doesn't work, ask
+      for a new one.</p>
   </section>
   <section data-view="home" hidden>
     <h1>Common Fabric</h1>
