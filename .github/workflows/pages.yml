@@ -54,7 +54,7 @@ jobs:
           python3 -m json.tool live-aasa.json > /dev/null
           cmp live-aasa.json site/.well-known/apple-app-site-association
           # Pages differ only in their previews, so each is checked.
-          for page in join space; do
+          for page in join space index-join; do
             curl -fsS https://fbrc.social/$page -o live.html
             cmp live.html site/$page.html
           done

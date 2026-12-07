@@ -48,8 +48,8 @@ test.after(async () => {
   }
 });
 
-async function open(t, { known }) {
-  const context = await browser.newContext({ userAgent: MAC_UA });
+async function open(t, { known, userAgent = MAC_UA }) {
+  const context = await browser.newContext({ userAgent });
   t.after(() => context.close());
   const violations = [];
   const page = await context.newPage();
@@ -265,8 +265,52 @@ test("/space previews as a link to a loom, not an invitation", () => {
   assert.match(join, /<meta property="og:title" content="An invitation to a loom">/);
 });
 
-test("the association file claims /space, so a member's Weaver takes their loom links", () => {
+test("the association file claims /space and /index-join, so Weaver takes a member's loom links and index invitations", () => {
   const aasa = JSON.parse(fs.readFileSync(path.join(SITE, ".well-known", "apple-app-site-association"), "utf8"));
   const paths = aasa.applinks.details[0].components.map((c) => c["/"]);
-  assert.deepEqual(paths, ["/join", "/open", "/space"]);
+  assert.deepEqual(paths, ["/join", "/open", "/space", "/index-join"]);
+});
+
+const INDEX = "?invite=AbCdEfGhIjKlMnOpQrStUv&inviter=alice";
+const IPHONE_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1";
+
+async function openIndexInvite(t, userAgent) {
+  const { page, violations } = await open(t, { known: false, userAgent });
+  const requests = [];
+  page.on("request", (r) => requests.push(r.url()));
+  const url = origin + "/index-join" + INDEX + "#code=s3cret";
+  // The launch of fbrc:// keeps the page from ever reporting "load".
+  await page.goto(url, { waitUntil: "commit" });
+  const view = page.locator('[data-view="index-join"]');
+  await view.waitFor({ state: "visible" });
+  return { page, view, violations, requests, url };
+}
+
+for (const [device, userAgent] of [["a Mac", MAC_UA], ["an iPhone", IPHONE_UA]]) {
+  test("an index invitation on " + device + " offers Weaver with the whole link, and fetches nothing else", async (t) => {
+    const { page, view, violations, requests, url } = await openIndexInvite(t, userAgent);
+    assert.equal(page.url(), url);
+    assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://index-join" + INDEX + "#code=s3cret");
+    assert.equal(await view.locator("[data-get-weaver]").getAttribute("href"), CONFIG.getWeaver);
+    // Nothing on the web is offered: no Web Weaver, no commands.
+    assert.equal(await view.locator("[data-web], pre, code").count(), 0);
+    assert.deepEqual(requests.filter((r) => /^https?:/.test(r)), [origin + "/index-join" + INDEX]);
+    assert.deepEqual(violations, []);
+  });
+}
+
+test("an index invitation never teaches the browser that it has Weaver", async (t) => {
+  const { page } = await openIndexInvite(t, MAC_UA);
+  await blur(page);
+  assert.equal(await stored(page), null);
+});
+
+test("/index-join previews as an invitation to the pattern index, and preconnects nowhere", () => {
+  const html = fs.readFileSync(path.join(SITE, "index-join.html"), "utf8");
+  const join = fs.readFileSync(path.join(SITE, "join.html"), "utf8");
+  assert.match(html, /<meta property="og:title" content="An invitation to the pattern index">/);
+  assert.match(html, /<meta property="og:description" content="Open it in Weaver to join.">/);
+  assert.doesNotMatch(html, /An invitation to a loom/);
+  assert.doesNotMatch(html, /rel="preconnect"/);
+  assert.match(join, new RegExp('<link rel="preconnect" href="' + CONFIG.webWeaver + '">'));
 });

@@ -19,10 +19,11 @@ repository at `docs/development/projects/share-links/design.md`.
 
 | Path                                       | What it is                                                                                     |
 | ------------------------------------------ | ---------------------------------------------------------------------------------------------- |
-| `/.well-known/apple-app-site-association`  | Lets Weaver on iPhone, iPad and Mac claim `/join` and `/open`.                                 |
+| `/.well-known/apple-app-site-association`  | Lets Weaver on iPhone, iPad and Mac claim `/join`, `/open`, `/space` and `/index-join`.        |
 | `/join?host&space&invite#code`             | A share link. Without Weaver, goes straight on to Web Weaver; on a Mac browser known to have Weaver, tries Weaver and offers **Continue in browser**. |
 | `/open?…#code`                             | The same link, reached from Web Weaver's **Open in Weaver**: the person asked for Weaver.      |
 | `/setup#n`                                 | Opened by Weaver's onboarding card, so this browser remembers its owner has Weaver.            |
+| `/index-join?invite&inviter#code`          | An invitation to the pattern index, which Weaver redeems through the person's Common Fabric service. A browser on a Mac, iPhone or iPad, other than an app's built-in one, tries to open Weaver (`fbrc://index-join`) when the link is opened; one without Weaver may say it can't open the address. Every browser offers **Open in Weaver** and **Get Weaver**. Nothing on the web redeems it, so the code stays in the address for a retry or another device, and the page opens no connection. |
 | `/space?host&space`                        | A link to a loom, which grants nothing: someone with access opens it, anyone else is told they have none. Goes to Web Weaver's `/space` for now: released Weavers refuse a link they don't know, so the association file claims it, and a Mac known to have Weaver opens `fbrc://space`, only once a released Weaver reads it. |
 
 Android's `assetlinks.json` is added once the signing key's fingerprint is
