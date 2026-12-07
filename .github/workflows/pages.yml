@@ -39,7 +39,7 @@ jobs:
       - id: deployment
         uses: actions/deploy-pages@v4
 
-  # Checks what Pages and Cloudflare actually serve: an edge feature that
+  # Checks what GitHub Pages actually serves: anything on the way that
   # rewrites the page's inline script breaks its CSP hash and blanks it.
   smoke:
     if: github.event_name == 'push'
