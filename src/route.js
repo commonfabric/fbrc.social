@@ -30,7 +30,15 @@ function deviceOf(ua, platform, maxTouchPoints) {
   return "other";
 }
 
-var ROUTES = ["join", "open", "setup", "space", "index-join"];
+var ROUTES = ["join", "open", "setup", "space", "index-join", "pair"];
+
+// A pairing link's three fields, each in the one form the Weaver reads
+// (WeaverPairingLink): a MagicDNS name, a pairing code, an Ed25519 did:key.
+var PAIR = {
+  host: /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+\.ts\.net$/,
+  code: /^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$/,
+  did: /^did:key:z6Mk[1-9A-HJ-NP-Za-km-z]{44}$/,
+};
 
 function routeOf(pathname) {
   var p = pathname.replace(/\.html$/, "").replace(/\/+$/, "").slice(1);
@@ -90,6 +98,27 @@ function decide(i) {
       };
     }
     return { view: "redirect", redirect: webSpace };
+  }
+
+  if (route === "pair") {
+    // A paired device shows this address as a QR code, and a phone's camera
+    // opens it here when the phone has no Weaver, or one that does not take
+    // the address itself. Only Weaver pairs, on the person's Pair, so the
+    // page hands it the three fields and nothing else, each checked first.
+    // The code works once, for ten minutes, and stays in the address for
+    // the retry after Weaver is installed.
+    var names = Array.from(fragment.keys()).sort().join();
+    var ok = i.search === "" && names === "code,did,host" &&
+      ["host", "code", "did"].every(function (k) { return PAIR[k].test(fragment.get(k)); });
+    if (!ok) return { view: "stale" };
+    var pair = CONFIG.scheme + "://pair?host=" + fragment.get("host") +
+      "&code=" + fragment.get("code") + "&did=" + fragment.get("did");
+    return {
+      view: "pair",
+      weaver: pair,
+      launch: (device === "mac" || device === "ios") && i.fresh && !IN_APP.test(i.ua) ? pair : null,
+      keepHash: true,
+    };
   }
 
   var code = fragment.get("code");
