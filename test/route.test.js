@@ -304,40 +304,15 @@ test("/index-join is reached with or without .html or a trailing slash, and noth
   }
 });
 
-const PAIR_HOST = "cfs-alice.saga-castor.ts.net";
-const PAIR_CODE = "7KQ2M-XH4RD";
-const PAIR_DID = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
-const PAIR_HASH = "#code=" + PAIR_CODE + "&host=" + PAIR_HOST + "&did=" + PAIR_DID;
-const PAIR_WEAVER = "fbrc://pair?host=" + PAIR_HOST + "&code=" + PAIR_CODE + "&did=" + PAIR_DID;
+const PAIR_HASH = "#code=7KQ2M-XH4RD&host=cfs-alice.saga-castor.ts.net&did=did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
 
-function visitPair(over) {
-  return visit(Object.assign({ pathname: "/pair", search: "", hash: PAIR_HASH, ua: UA.iphone, maxTouchPoints: 5 }, over));
-}
-
-test("a pairing link opens Weaver on a phone or a Mac, keeps its code for the retry, and goes nowhere on the web", () => {
-  for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5], [UA.mac, 0]]) {
-    assert.deepEqual(visitPair({ ua, maxTouchPoints }),
-      { view: "pair", weaver: PAIR_WEAVER, launch: PAIR_WEAVER, keepHash: true }, ua);
-    assert.equal(visitPair({ ua, maxTouchPoints, fresh: false }).launch, null, ua);
+test("a pairing link that reaches a browser is handed to nothing, and its code is dropped from the address", () => {
+  for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5], [UA.mac, 0], [UA.android, 5], [UA.windows, 0], [UA.instagram, 5]]) {
+    for (const known of [true, false]) {
+      // No launch, no link to Weaver or the web, and no keepHash: run() then
+      // replaces the address with the path alone.
+      assert.deepEqual(visit({ pathname: "/pair", search: "", hash: PAIR_HASH, ua, maxTouchPoints, known }), { view: "pair" }, ua);
+    }
   }
-  for (const ua of [UA.android, UA.windows, UA.instagram]) {
-    assert.deepEqual(visitPair({ ua, platform: "" }), { view: "pair", weaver: PAIR_WEAVER, launch: null, keepHash: true }, ua);
-  }
-  assert.deepEqual(visitPair({ hash: "#did=" + PAIR_DID + "&host=" + PAIR_HOST + "&code=" + PAIR_CODE }).weaver, PAIR_WEAVER,
-    "the fields in any order");
-});
-
-test("a pairing link with anything more, less or misshapen is handed to nothing", () => {
-  const evil = "evil.example.com";
-  for (const over of [
-    { hash: "" }, { hash: "#code=" + PAIR_CODE }, { hash: PAIR_HASH + "&next=https://example.com" },
-    { hash: PAIR_HASH + "&host=" + evil }, { search: "?x=1" },
-    { hash: PAIR_HASH.replace(PAIR_HOST, evil) }, { hash: PAIR_HASH.replace(PAIR_HOST, PAIR_HOST + ":9901") },
-    { hash: PAIR_HASH.replace(PAIR_HOST, "CFS.saga-castor.ts.net") }, { hash: PAIR_HASH.replace(PAIR_HOST, "ts.net") },
-    { hash: PAIR_HASH.replace(PAIR_HOST, PAIR_HOST + "%26x%3D1") },
-    { hash: PAIR_HASH.replace(PAIR_CODE, "7kq2m-xh4rd") }, { hash: PAIR_HASH.replace(PAIR_CODE, "7KQ2M-XH4RU") },
-    { hash: PAIR_HASH.replace(PAIR_DID, "did:web:example.com") }, { hash: PAIR_HASH.replace(PAIR_DID, PAIR_DID + "%26a") },
-  ]) {
-    assert.deepEqual(visitPair(over), { view: "stale" }, JSON.stringify(over));
-  }
+  assert.deepEqual(visit({ pathname: "/pair", search: "", hash: "" }), { view: "pair" });
 });

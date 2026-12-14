@@ -265,10 +265,10 @@ test("/space previews as a link to a loom, not an invitation", () => {
   assert.match(join, /<meta property="og:title" content="An invitation to a loom">/);
 });
 
-test("the association file claims /space and /index-join, so Weaver takes a member's loom links and index invitations", () => {
+test("the association file claims /space, /index-join and /pair, so Weaver takes a member's loom links, index invitations and pairing links", () => {
   const aasa = JSON.parse(fs.readFileSync(path.join(SITE, ".well-known", "apple-app-site-association"), "utf8"));
   const paths = aasa.applinks.details[0].components.map((c) => c["/"]);
-  assert.deepEqual(paths, ["/join", "/open", "/space", "/index-join"]);
+  assert.deepEqual(paths, ["/join", "/open", "/space", "/index-join", "/pair"]);
 });
 
 const INDEX = "?invite=AbCdEfGhIjKlMnOpQrStUv&inviter=alice";

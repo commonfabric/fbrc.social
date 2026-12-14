@@ -30,7 +30,7 @@ PREVIEWS = {
     "index-join": ("An invitation to the pattern index",
                    "Open it in Weaver to join."),
     "pair": ("Pair a device with Common Fabric",
-             "Open it in Weaver on the device you are pairing."),
+             "Scan the code in the Weaver on the device you are pairing."),
 }
 INVITATION_PREVIEW = ("An invitation to a loom", "Open it to join.")
 
@@ -83,6 +83,7 @@ def apple_app_site_association() -> str:
                     {"/": "/open", "comment": "an invitation, opened from Web Weaver"},
                     {"/": "/space", "comment": "a link to a loom, which grants nothing"},
                     {"/": "/index-join", "comment": "an invitation to the pattern index"},
+                    {"/": "/pair", "comment": "a pairing link, which a paired Weaver shows as a QR code"},
                 ],
             }],
         },
@@ -100,7 +101,7 @@ def main() -> None:
     # check the built file, which is what Pages serves.
     built = json.loads((OUT / ".well-known" / "apple-app-site-association").read_text())
     paths = [c["/"] for c in built["applinks"]["details"][0]["components"]]
-    if paths != ["/join", "/open", "/space", "/index-join"]:
+    if paths != ["/join", "/open", "/space", "/index-join", "/pair"]:
         raise SystemExit("apple-app-site-association: unexpected paths " + repr(paths))
     print("built", OUT)
 
