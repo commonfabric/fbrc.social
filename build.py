@@ -21,7 +21,7 @@ SRC = ROOT / "src"
 OUT = ROOT / "site"
 
 APPLE_APP_IDS = ["Z2F9QWVXN2.com.commontools.CommonFabricWeaver"]
-PAGES = ["index", "join", "open", "setup", "space", "index-join", "404"]
+PAGES = ["index", "join", "open", "setup", "space", "index-join", "pair", "404"]
 
 # What a chat app's preview, and the page before its script runs, says a link
 # is. A space link grants nothing, so it is never called an invitation.
@@ -29,6 +29,8 @@ PREVIEWS = {
     "space": ("A link to a loom", "Open it in Weaver or your browser."),
     "index-join": ("An invitation to the pattern index",
                    "Open it in Weaver to join."),
+    "pair": ("Pair a device with Common Fabric",
+             "Scan the code in the Weaver on the device you are pairing."),
 }
 INVITATION_PREVIEW = ("An invitation to a loom", "Open it to join.")
 
@@ -56,9 +58,9 @@ def page(name: str) -> str:
     ])
     html = (SRC / "page.html").read_text()
     title, description = PREVIEWS.get(name, INVITATION_PREVIEW)
-    # A pattern-index invitation never goes to Web Weaver, so its page opens
-    # no connection at all.
-    preconnect = "" if name == "index-join" else \
+    # A pattern-index invitation and a pairing link never go to Web Weaver,
+    # so their pages open no connection at all.
+    preconnect = "" if name in ("index-join", "pair") else \
         '<link rel="preconnect" href="' + web_weaver() + '">'
     fields = {"CSP": csp, "PRECONNECT": preconnect, "TITLE": title,
               "DESCRIPTION": description}
@@ -81,6 +83,7 @@ def apple_app_site_association() -> str:
                     {"/": "/open", "comment": "an invitation, opened from Web Weaver"},
                     {"/": "/space", "comment": "a link to a loom, which grants nothing"},
                     {"/": "/index-join", "comment": "an invitation to the pattern index"},
+                    {"/": "/pair", "comment": "a pairing link, which a paired Weaver shows as a QR code"},
                 ],
             }],
         },
@@ -98,7 +101,7 @@ def main() -> None:
     # check the built file, which is what Pages serves.
     built = json.loads((OUT / ".well-known" / "apple-app-site-association").read_text())
     paths = [c["/"] for c in built["applinks"]["details"][0]["components"]]
-    if paths != ["/join", "/open", "/space", "/index-join"]:
+    if paths != ["/join", "/open", "/space", "/index-join", "/pair"]:
         raise SystemExit("apple-app-site-association: unexpected paths " + repr(paths))
     print("built", OUT)
 

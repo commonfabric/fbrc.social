@@ -30,7 +30,7 @@ function deviceOf(ua, platform, maxTouchPoints) {
   return "other";
 }
 
-var ROUTES = ["join", "open", "setup", "space", "index-join"];
+var ROUTES = ["join", "open", "setup", "space", "index-join", "pair"];
 
 function routeOf(pathname) {
   var p = pathname.replace(/\.html$/, "").replace(/\/+$/, "").slice(1);
@@ -90,6 +90,16 @@ function decide(i) {
       };
     }
     return { view: "redirect", redirect: webSpace };
+  }
+
+  if (route === "pair") {
+    // A paired Weaver shows this address as a QR code, with a pairing code
+    // after the "#". Whoever redeems that code first receives the person's
+    // identity key, so this page hands it to nothing: Weaver takes the
+    // address from the operating system or from its own scanner, and a
+    // browser that lands here drops the code from the address and says
+    // where to scan.
+    return { view: "pair" };
   }
 
   var code = fragment.get("code");

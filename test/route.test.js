@@ -303,3 +303,16 @@ test("/index-join is reached with or without .html or a trailing slash, and noth
     assert.equal(visitIndex({ pathname }).view, "home", pathname);
   }
 });
+
+const PAIR_HASH = "#code=7KQ2M-XH4RD&host=cfs-alice.saga-castor.ts.net&did=did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+
+test("a pairing link that reaches a browser is handed to nothing, and its code is dropped from the address", () => {
+  for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5], [UA.mac, 0], [UA.android, 5], [UA.windows, 0], [UA.instagram, 5]]) {
+    for (const known of [true, false]) {
+      // No launch, no link to Weaver or the web, and no keepHash: run() then
+      // replaces the address with the path alone.
+      assert.deepEqual(visit({ pathname: "/pair", search: "", hash: PAIR_HASH, ua, maxTouchPoints, known }), { view: "pair" }, ua);
+    }
+  }
+  assert.deepEqual(visit({ pathname: "/pair", search: "", hash: "" }), { view: "pair" });
+});
