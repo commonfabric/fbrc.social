@@ -15,14 +15,6 @@ var CONFIG = {
   scheme: "fbrc",
   getWeaver: "https://commonfabric.com/",
   storageKey: "has-weaver",
-  // Services whose own shell a row invitation or loom link may continue to in
-  // this browser: exact "host" or "host:port", as the link's cf:// address
-  // writes it. A link naming any other host goes nowhere, so a link on this
-  // domain can't send someone to a lookalike shell that asks for their
-  // recovery phrase.
-  // PLACEHOLDER: replace with the real Common Fabric service hosts before
-  // CFS mints row links on fbrc.social.
-  rowHosts: ["row-service.example"],
   // Invitations written before the row runtime (host, space and invite in the
   // query, the code in "#code="). "forward" sends them on as before;
   // "expired" says to ask for a new one, once CFS mints only row links.
@@ -72,14 +64,6 @@ function rowAddress(text) {
   };
 }
 
-// The address as one path segment of the shell's route (labs rowPath):
-// everything outside RFC 3986's unreserved characters is escaped.
-function addressSegment(text) {
-  return encodeURIComponent(text).replace(/[!'()*]/g, function (c) {
-    return "%" + c.charCodeAt(0).toString(16).toUpperCase();
-  });
-}
-
 var ROUTES = ["join", "open", "setup", "space", "index-join", "pair"];
 
 function routeOf(pathname) {
@@ -90,7 +74,7 @@ function routeOf(pathname) {
 // in: { pathname, search, hash, host, fresh, ua, platform, maxTouchPoints,
 //       known }
 // out: { view, redirect?, launch?, remember?, rememberOnLeave?, keepHash?,
-//        web?, weaver?, link?, unknownHost? }
+//        web?, weaver?, link? }
 //
 // remember: Weaver itself sent the browser here, so it has Weaver.
 // rememberOnLeave: forget Weaver, fire the launch, and remember it again only
@@ -265,10 +249,9 @@ function rowJoin(i, route, device, params) {
   if (IN_APP.test(i.ua)) {
     return { view: "in-app", link: "https://" + i.host + "/join" + tail, keepHash: true };
   }
-  if (CONFIG.rowHosts.indexOf(target.authority) === -1) {
-    return { view: "unknown-host", unknownHost: target.authority };
-  }
-  var web = "https://" + target.authority + "/join" + tail;
+  // Web Weaver, fixed here, decides which services it supports; the
+  // address's host is never where this page sends anyone.
+  var web = CONFIG.webWeaver + "/join" + tail;
 
   if (device === "mac" && (i.known || route === "open")) {
     // Its own view: continuing spends the invitation, so it says so and
@@ -300,7 +283,7 @@ function rowJoin(i, route, device, params) {
 
 // A row-era link to a loom: /space?address=cf://<service>/<space>/<entity>.
 // It grants nothing, so it goes on without asking, to Weaver on a known Mac
-// and otherwise to the service's own shell, if that is one this site knows.
+// and otherwise to Web Weaver's /space.
 function rowSpace(i, device, address) {
   var target = rowAddress(address);
   if (!target) return { view: "home" };
@@ -308,10 +291,7 @@ function rowSpace(i, device, address) {
   if (IN_APP.test(i.ua)) {
     return { view: "in-app", link: "https://" + i.host + "/space" + tail };
   }
-  if (CONFIG.rowHosts.indexOf(target.authority) === -1) {
-    return { view: "unknown-host", unknownHost: target.authority };
-  }
-  var web = "https://" + target.authority + "/" + addressSegment(address);
+  var web = CONFIG.webWeaver + "/space" + tail;
   if (device === "mac" && i.known) {
     return {
       view: "opening",
@@ -398,9 +378,6 @@ function run(w) {
     }
     doc.querySelectorAll("[data-get-weaver]").forEach(function (a) {
       a.href = CONFIG.getWeaver;
-    });
-    doc.querySelectorAll("[data-unknown-host]").forEach(function (el) {
-      el.textContent = d.unknownHost || "";
     });
     doc.querySelectorAll("[data-link]").forEach(function (el) {
       el.textContent = d.link || "";
