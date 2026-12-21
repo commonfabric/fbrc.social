@@ -316,3 +316,196 @@ test("a pairing link that reaches a browser is handed to nothing, and its code i
   }
   assert.deepEqual(visit({ pathname: "/pair", search: "", hash: "" }), { view: "pair" });
 });
+
+// Row-runtime links, as CFS mints them on fbrc.social and labs' shell reads
+// them.
+const ROW_HOST = CONFIG.rowHosts[0];
+const SPACE_DID = "did:peer:2.Vz6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+const ROW_ADDRESS = "cf://" + ROW_HOST + "/" + SPACE_DID + "/~space";
+const ROW_ID = "0123456789abcdef0123456789abcdef";
+const ROW_INSTANCE = "ab".repeat(32);
+const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd";
+const ROW_QUERY = "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: ROW_ID, instance: ROW_INSTANCE });
+const ROW_TAIL = ROW_QUERY + "#" + ROW_SECRET;
+const ROW_WEB = "https://" + ROW_HOST + "/join" + ROW_TAIL;
+const ROW_WEAVER = "fbrc://join" + ROW_TAIL;
+
+function visitRow(over) {
+  return visit(Object.assign({ search: ROW_QUERY, hash: "#" + ROW_SECRET }, over));
+}
+
+function withConfig(over, fn) {
+  const saved = Object.assign({}, CONFIG);
+  Object.assign(CONFIG, over);
+  try {
+    fn();
+  } finally {
+    Object.assign(CONFIG, saved);
+  }
+}
+
+test("a row invitation asks before going on, on every browser not known to have Weaver", () => {
+  for (const [ua, maxTouchPoints] of [[UA.mac, 0], [UA.iphone, 5], [UA.ipad, 5], [UA.windows, 0]]) {
+    for (const fresh of [true, false]) {
+      assert.deepEqual(visitRow({ ua, maxTouchPoints, fresh }),
+        { view: "row-join", weaver: ROW_WEAVER, web: ROW_WEB, launch: null }, ua);
+    }
+  }
+});
+
+test("a row invitation on a Mac known to have Weaver launches it, with the service's shell to continue in", () => {
+  const d = visitRow({ known: true });
+  assert.deepEqual(d, { view: "opening", rememberOnLeave: true, launch: ROW_WEAVER, web: ROW_WEB });
+  assert.equal(visitRow({ known: true, fresh: false }).launch, null);
+});
+
+test("/open with a row invitation on a Mac launches Weaver whatever this browser knows", () => {
+  for (const known of [true, false]) {
+    const d = visitRow({ pathname: "/open", known });
+    assert.equal(d.view, "opening");
+    assert.equal(d.launch, ROW_WEAVER);
+    assert.equal(d.web, ROW_WEB);
+    assert.equal(d.remember, undefined);
+  }
+});
+
+test("a row invitation on Android offers Weaver by intent, and only /open launches it, with no fallback", () => {
+  const intent = "intent://join" + ROW_QUERY + "#Intent;scheme=fbrc;S.secret=" + ROW_SECRET + ";end";
+  const join = visitRow({ ua: UA.android, maxTouchPoints: 5 });
+  assert.deepEqual(join, { view: "row-join", weaver: intent, web: ROW_WEB, launch: null });
+  const open = visitRow({ pathname: "/open", ua: UA.android, maxTouchPoints: 5 });
+  assert.deepEqual(open, { view: "row-join", weaver: intent, web: ROW_WEB, launch: intent });
+  assert.doesNotMatch(open.launch, /browser_fallback_url/);
+  assert.equal(visitRow({ pathname: "/open", ua: UA.android, maxTouchPoints: 5, fresh: false }).launch, null);
+});
+
+test("a row invitation's onward link is rebuilt from address, invite and instance alone", () => {
+  const search = "?fbclid=X1&" + ROW_QUERY.slice(1) + "&utm_source=chat";
+  const d = visitRow({ search });
+  assert.equal(d.web, ROW_WEB);
+  assert.equal(d.weaver, ROW_WEAVER);
+  // Reordered parameters come out in the shell's order.
+  const shuffled = "?" + new URLSearchParams({ instance: ROW_INSTANCE, invite: ROW_ID, address: ROW_ADDRESS });
+  assert.equal(visitRow({ search: shuffled }).web, ROW_WEB);
+});
+
+test("a row invitation without an instance is valid, and none is added", () => {
+  const search = "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: ROW_ID });
+  const d = visitRow({ search });
+  assert.equal(d.web, "https://" + ROW_HOST + "/join" + search + "#" + ROW_SECRET);
+});
+
+test("a row invitation naming an unknown service names it and goes nowhere", () => {
+  for (const host of ["evil.example", ROW_HOST + ":8443", "x." + ROW_HOST]) {
+    const search = "?" + new URLSearchParams({ address: "cf://" + host + "/" + SPACE_DID + "/~space", invite: ROW_ID });
+    for (const [ua, known] of [[UA.mac, true], [UA.mac, false], [UA.windows, false], [UA.android, false]]) {
+      for (const pathname of ["/join", "/open"]) {
+        assert.deepEqual(visitRow({ pathname, search, ua, known }), { view: "unknown-host", unknownHost: host }, host);
+      }
+    }
+  }
+});
+
+test("an allowlisted host with a port continues to that port", () => {
+  withConfig({ rowHosts: ["cfs.example:8443"] }, () => {
+    const address = "cf://cfs.example:8443/" + SPACE_DID + "/~space";
+    const search = "?" + new URLSearchParams({ address, invite: ROW_ID });
+    assert.equal(visitRow({ search }).web, "https://cfs.example:8443/join" + search + "#" + ROW_SECRET);
+  });
+});
+
+test("a row invitation that isn't one the shell would accept has nothing to open", () => {
+  const bad = [
+    { hash: "" },
+    { hash: "#" },
+    { hash: "#short" },
+    { hash: "#code=" + ROW_SECRET },
+    { hash: "#" + ROW_SECRET + "=" },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: "XYZ" }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: ROW_ID.toUpperCase() }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: ROW_ID, instance: "ab" }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace("~space", "~root"), invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS + "/title", invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace(ROW_HOST, ROW_HOST.toUpperCase()), invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace(ROW_HOST, ROW_HOST + ":443"), invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace(ROW_HOST, "user@" + ROW_HOST), invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: "https://" + ROW_HOST + "/" + SPACE_DID + "/~space", invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: "", invite: ROW_ID }) },
+  ];
+  for (const over of bad) {
+    for (const pathname of ["/join", "/open"]) {
+      for (const [ua, known] of [[UA.mac, true], [UA.windows, false]]) {
+        assert.deepEqual(visitRow(Object.assign({ pathname, ua, known }, over)), { view: "stale" }, JSON.stringify(over));
+      }
+    }
+  }
+});
+
+test("a row invitation in an in-app browser asks to be opened elsewhere, with a clean link", () => {
+  const d = visitRow({ ua: UA.instagram, search: ROW_QUERY + "&fbclid=X1" });
+  assert.deepEqual(d, { view: "in-app", link: "https://fbrc.social/join" + ROW_TAIL, keepHash: true });
+});
+
+test("legacy invitations go on as before while legacyLinks is forward", () => {
+  assert.equal(CONFIG.legacyLinks, "forward");
+  assert.equal(visit({}).redirect, WEB);
+});
+
+test("legacy invitations say to ask for a new one once legacyLinks is expired", () => {
+  withConfig({ legacyLinks: "expired" }, () => {
+    for (const pathname of ["/join", "/open"]) {
+      for (const [ua, known] of [[UA.mac, true], [UA.windows, false], [UA.instagram, false]]) {
+        assert.deepEqual(visit({ pathname, ua, known }), { view: "expired" }, pathname);
+      }
+    }
+    // Row links and pattern-index invitations are not legacy.
+    assert.equal(visitRow({}).view, "row-join");
+    assert.equal(visitIndex({}).view, "index-join");
+    // Nothing named at all is still just stale.
+    assert.deepEqual(visit({ search: "", hash: "" }), { view: "stale" });
+  });
+});
+
+const ROW_LOOM = "cf://" + ROW_HOST + "/" + SPACE_DID + "/~root";
+const ROW_SPACE = "?" + new URLSearchParams({ address: ROW_LOOM });
+const ROW_SHELL = "https://" + ROW_HOST + "/cf%3A%2F%2F" + ROW_HOST + "%2F" +
+  SPACE_DID.replace(/:/g, "%3A") + "%2F~root";
+
+test("a row space link goes to the service's shell route for the address, on every device", () => {
+  for (const [ua, maxTouchPoints] of [[UA.mac, 0], [UA.iphone, 5], [UA.android, 5], [UA.windows, 0]]) {
+    assert.deepEqual(visitSpace({ search: ROW_SPACE, ua, maxTouchPoints }),
+      { view: "redirect", redirect: ROW_SHELL }, ua);
+  }
+});
+
+test("a row space link on a Mac known to have Weaver opens fbrc://space with the address", () => {
+  assert.deepEqual(visitSpace({ search: ROW_SPACE, known: true }), {
+    view: "opening",
+    rememberOnLeave: true,
+    launch: "fbrc://space" + ROW_SPACE,
+    web: ROW_SHELL,
+  });
+});
+
+test("a row space link takes any canonical entity, and drops other parameters", () => {
+  for (const entity of ["~space", "cfrow1:" + "0f".repeat(32), "notes", "notes/items/0"]) {
+    const address = "cf://" + ROW_HOST + "/" + SPACE_DID + "/" + entity;
+    const d = visitSpace({ search: "?utm_source=x&" + new URLSearchParams({ address }), known: true });
+    assert.equal(d.launch, "fbrc://space?" + new URLSearchParams({ address }), entity);
+    assert.equal(d.web, "https://" + ROW_HOST + "/" + encodeURIComponent(address), entity);
+  }
+});
+
+test("a row space link naming an unknown service names it and goes nowhere", () => {
+  const search = "?" + new URLSearchParams({ address: "cf://evil.example/" + SPACE_DID + "/~root" });
+  for (const known of [true, false]) {
+    assert.deepEqual(visitSpace({ search, known }), { view: "unknown-host", unknownHost: "evil.example" });
+  }
+});
+
+test("a row space link that isn't a canonical address goes home", () => {
+  for (const address of ["", "cf://" + ROW_HOST, ROW_LOOM + "/../x", "cf://" + ROW_HOST + "/" + SPACE_DID + "/Bad", ROW_LOOM + "/%zz"]) {
+    assert.deepEqual(visitSpace({ search: "?" + new URLSearchParams({ address }) }), { view: "home" }, address);
+  }
+});

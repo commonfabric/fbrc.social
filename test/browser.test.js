@@ -314,3 +314,63 @@ test("/index-join previews as an invitation to the pattern index, and preconnect
   assert.doesNotMatch(html, /rel="preconnect"/);
   assert.match(join, new RegExp('<link rel="preconnect" href="' + CONFIG.webWeaver + '">'));
 });
+
+const ROW_HOST = CONFIG.rowHosts[0];
+const ROW_DID = "did:peer:2.Vz6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+const ROW_QUERY = "?" + new URLSearchParams({
+  address: "cf://" + ROW_HOST + "/" + ROW_DID + "/~space",
+  invite: "0123456789abcdef0123456789abcdef",
+  instance: "ab".repeat(32),
+});
+const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd";
+
+async function openRow(t, url, opts = {}) {
+  const { page, violations } = await open(t, Object.assign({ known: false }, opts));
+  await page.context().route("https://" + ROW_HOST + "/**", (route) =>
+    route.fulfill({ contentType: "text/html", body: "row shell" }));
+  await page.goto(url, { waitUntil: "commit" });
+  return { page, violations };
+}
+
+test("a row invitation asks first, drops the secret from the address, and continues only on a click", async (t) => {
+  const { page, violations } = await openRow(t, origin + "/join" + ROW_QUERY + "&fbclid=X1#" + ROW_SECRET);
+  const view = page.locator('[data-view="row-join"]');
+  await view.waitFor({ state: "visible" });
+  assert.equal(await page.evaluate(() => location.hash), "");
+  assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://join" + ROW_QUERY + "#" + ROW_SECRET);
+  const web = view.locator("[data-web]");
+  assert.equal(await web.getAttribute("href"), "https://" + ROW_HOST + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.deepEqual(violations, []);
+  await web.click();
+  await page.waitForURL("https://" + ROW_HOST + "/**");
+  assert.equal(page.url(), "https://" + ROW_HOST + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+});
+
+test("a row invitation on a Mac known to have Weaver says Opening Weaver, with the service's shell to continue in", async (t) => {
+  const { page, violations } = await openRow(t, origin + "/join" + ROW_QUERY + "#" + ROW_SECRET, { known: true });
+  await page.locator('[data-view="opening"]').waitFor({ state: "visible" });
+  assert.equal(await page.locator(KEEP).getAttribute("href"), "https://" + ROW_HOST + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.deepEqual(violations, []);
+});
+
+test("a row link naming an unknown service names it and offers no way on", async (t) => {
+  const query = "?" + new URLSearchParams({
+    address: "cf://evil.example/" + ROW_DID + "/~space",
+    invite: "0123456789abcdef0123456789abcdef",
+  });
+  const { page, violations } = await openRow(t, origin + "/join" + query + "#" + ROW_SECRET, { known: true });
+  const view = page.locator('[data-view="unknown-host"]');
+  await view.waitFor({ state: "visible" });
+  assert.equal(await view.locator("[data-unknown-host]").textContent(), "evil.example");
+  assert.equal(await view.locator("a").count(), 0);
+  assert.equal(await page.evaluate(() => location.hash), "");
+  assert.deepEqual(violations, []);
+});
+
+test("a row space link lands on the service's shell route for the address", async (t) => {
+  const address = "cf://" + ROW_HOST + "/" + ROW_DID + "/~root";
+  const { page, violations } = await openRow(t, origin + "/space?" + new URLSearchParams({ address }));
+  await page.waitForURL("https://" + ROW_HOST + "/**");
+  assert.equal(page.url(), "https://" + ROW_HOST + "/" + encodeURIComponent(address));
+  assert.deepEqual(violations, []);
+});
