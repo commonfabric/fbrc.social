@@ -15,6 +15,18 @@ var CONFIG = {
   scheme: "fbrc",
   getWeaver: "https://commonfabric.com/",
   storageKey: "has-weaver",
+  // Services whose own shell a row invitation or loom link may continue to in
+  // this browser: exact "host" or "host:port", as the link's cf:// address
+  // writes it. A link naming any other host goes nowhere, so a link on this
+  // domain can't send someone to a lookalike shell that asks for their
+  // recovery phrase.
+  // PLACEHOLDER: replace with the real Common Fabric service hosts before
+  // CFS mints row links on fbrc.social.
+  rowHosts: ["row-service.example"],
+  // Invitations written before the row runtime (host, space and invite in the
+  // query, the code in "#code="). "forward" sends them on as before;
+  // "expired" says to ask for a new one, once CFS mints only row links.
+  legacyLinks: "forward",
 };
 
 // Apps whose built-in browsers lose the identity a guest makes once they
@@ -30,6 +42,43 @@ function deviceOf(ua, platform, maxTouchPoints) {
   return "other";
 }
 
+// A canonical cf:// address, as labs' parseAddressStrict accepts it, narrowed
+// to what a link here needs: a registered host (no IP literal), a port only
+// when it is not 443, a space DID, an entity, and path tokens. Returns null
+// for anything else; the service's shell checks the address again.
+var ADDRESS = /^cf:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::([1-9][0-9]{0,4}))?\/(did:[a-z0-9]+:[A-Za-z0-9._:-]+)\/(~space|~root|cfrow1:[0-9a-f]{64}|[a-z0-9]+(?:-[a-z0-9]+)*)((?:\/[A-Za-z0-9._~%-]+)*)$/;
+
+function rowAddress(text) {
+  var m = text === null || text.length > 2048 ? null : ADDRESS.exec(text);
+  if (!m) return null;
+  var port = m[2] === undefined ? null : Number(m[2]);
+  if (port !== null && (port > 65535 || port === 443)) return null;
+  var tokens = m[5] ? m[5].slice(1).split("/") : [];
+  for (var t = 0; t < tokens.length; t++) {
+    if (tokens[t] === "." || tokens[t] === "..") return null;
+    try {
+      decodeURIComponent(tokens[t]);
+    } catch (_) {
+      return null;
+    }
+  }
+  // A name is at most 80 characters; "~" and "cfrow1:" forms are not names.
+  if (m[4].length > 80 && !/^~|^cfrow1:/.test(m[4])) return null;
+  return {
+    authority: m[1] + (port === null ? "" : ":" + port),
+    entity: m[4],
+    tokens: tokens,
+  };
+}
+
+// The address as one path segment of the shell's route (labs rowPath):
+// everything outside RFC 3986's unreserved characters is escaped.
+function addressSegment(text) {
+  return encodeURIComponent(text).replace(/[!'()*]/g, function (c) {
+    return "%" + c.charCodeAt(0).toString(16).toUpperCase();
+  });
+}
+
 var ROUTES = ["join", "open", "setup", "space", "index-join", "pair"];
 
 function routeOf(pathname) {
@@ -40,7 +89,7 @@ function routeOf(pathname) {
 // in: { pathname, search, hash, host, fresh, ua, platform, maxTouchPoints,
 //       known }
 // out: { view, redirect?, launch?, remember?, rememberOnLeave?, keepHash?,
-//        web?, weaver?, link? }
+//        web?, weaver?, link?, unknownHost? }
 //
 // remember: Weaver itself sent the browser here, so it has Weaver.
 // rememberOnLeave: forget Weaver, fire the launch, and remember it again only
@@ -76,6 +125,7 @@ function decide(i) {
     // invitation would, Weaver or Web Weaver; the app says whether this
     // person has access.
     var query = new URLSearchParams(i.search);
+    if (query.has("address")) return rowSpace(i, device, query.get("address"));
     if (!query.has("host") && !query.has("space")) return { view: "home" };
     if (IN_APP.test(i.ua)) {
       return { view: "in-app", link: "https://" + i.host + "/space" + i.search };
@@ -100,6 +150,14 @@ function decide(i) {
     // browser that lands here drops the code from the address and says
     // where to scan.
     return { view: "pair" };
+  }
+
+  if (route !== "index-join") {
+    var params = new URLSearchParams(i.search);
+    if (params.has("address")) return rowJoin(i, route, device, params);
+    if (CONFIG.legacyLinks === "expired" && (params.has("host") || params.has("space"))) {
+      return { view: "expired" };
+    }
   }
 
   var code = fragment.get("code");
@@ -164,6 +222,90 @@ function decide(i) {
     return { view: "not-opened", launch: i.fresh ? intent : null, web: web };
   }
   if (device === "ios") return { view: "not-opened", web: web };
+  return { view: "redirect", redirect: web };
+}
+
+// A row-era invitation: /join?address=cf://<service>/<space>/~space
+// &invite=<32 hex>[&instance=<64 hex>]#<base64url secret>, checked as labs'
+// consumeRowJoin checks it. Continuing in the browser creates a new identity
+// on the inviter's service and spends the invitation, which a person with a
+// Weaver would rather redeem there, so nothing goes on to the web without a
+// click: a known Mac launches Weaver, and every other browser asks.
+function rowJoin(i, route, device, params) {
+  var address = params.get("address");
+  var id = params.get("invite");
+  var instance = params.get("instance");
+  var secret = i.hash.replace(/^#/, "");
+  var target = rowAddress(address);
+  if (
+    !target || target.entity !== "~space" || target.tokens.length ||
+    !/^[0-9a-f]{32}$/.test(id || "") ||
+    (instance !== null && !/^[0-9a-f]{64}$/.test(instance)) ||
+    !/^[A-Za-z0-9_-]{22,}$/.test(secret)
+  ) return { view: "stale" };
+
+  // Only these, in this order: the shell refuses any other parameter, and a
+  // chat app's fbclid or utm_ would otherwise reach it.
+  var rebuilt = new URLSearchParams({ address: address, invite: id });
+  if (instance !== null) rebuilt.set("instance", instance);
+  var tail = "?" + rebuilt.toString() + "#" + secret;
+  var weaver = CONFIG.scheme + "://join" + tail;
+
+  if (IN_APP.test(i.ua)) {
+    return { view: "in-app", link: "https://" + i.host + "/join" + tail, keepHash: true };
+  }
+  if (CONFIG.rowHosts.indexOf(target.authority) === -1) {
+    return { view: "unknown-host", unknownHost: target.authority };
+  }
+  var web = "https://" + target.authority + "/join" + tail;
+
+  if (device === "mac" && (i.known || route === "open")) {
+    return {
+      view: "opening",
+      rememberOnLeave: true,
+      launch: i.fresh ? weaver : null,
+      web: web,
+    };
+  }
+  if (device === "android") {
+    // Names the scheme and no app. The secret rides as an extra, since an
+    // intent: URL's own "#" is taken; no fallback URL, which would spend the
+    // invitation in the browser without asking.
+    weaver = "intent://join?" + rebuilt.toString() + "#Intent;" +
+      "scheme=" + CONFIG.scheme + ";" +
+      "S.secret=" + encodeURIComponent(secret) + ";end";
+  }
+  return {
+    view: "row-join",
+    weaver: weaver,
+    web: web,
+    // Only /open, where the person asked for Weaver, launches it unasked.
+    launch: device === "android" && route === "open" && i.fresh ? weaver : null,
+  };
+}
+
+// A row-era link to a loom: /space?address=cf://<service>/<space>/<entity>.
+// It grants nothing, so it goes on without asking, to Weaver on a known Mac
+// and otherwise to the service's own shell, if that is one this site knows.
+function rowSpace(i, device, address) {
+  var target = rowAddress(address);
+  if (!target) return { view: "home" };
+  var tail = "?" + new URLSearchParams({ address: address }).toString();
+  if (IN_APP.test(i.ua)) {
+    return { view: "in-app", link: "https://" + i.host + "/space" + tail };
+  }
+  if (CONFIG.rowHosts.indexOf(target.authority) === -1) {
+    return { view: "unknown-host", unknownHost: target.authority };
+  }
+  var web = "https://" + target.authority + "/" + addressSegment(address);
+  if (device === "mac" && i.known) {
+    return {
+      view: "opening",
+      rememberOnLeave: true,
+      launch: i.fresh ? CONFIG.scheme + "://space" + tail : null,
+      web: web,
+    };
+  }
   return { view: "redirect", redirect: web };
 }
 
@@ -242,6 +384,9 @@ function run(w) {
     }
     doc.querySelectorAll("[data-get-weaver]").forEach(function (a) {
       a.href = CONFIG.getWeaver;
+    });
+    doc.querySelectorAll("[data-unknown-host]").forEach(function (el) {
+      el.textContent = d.unknownHost || "";
     });
     doc.querySelectorAll("[data-link]").forEach(function (el) {
       el.textContent = d.link || "";
