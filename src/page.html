@@ -32,6 +32,29 @@
     <p><a class="primary" data-get-weaver>Get Weaver</a></p>
     <p><a data-web>Continue in browser</a></p>
   </section>
+  <section data-view="row-opening" hidden>
+    <h1>Opening Weaver…</h1>
+    <p>If your browser asks, choose Open. Each invitation works once:
+      continuing in this browser makes you a new identity here and uses it
+      up.</p>
+    <p><a class="primary" data-weaver>Open in Weaver</a></p>
+    <p><a data-web data-keep>Continue in this browser</a></p>
+    <p>Weaver didn't open? <a data-web>Stop opening it from this browser</a></p>
+  </section>
+  <section data-view="row-join" hidden>
+    <h1>Open this invitation in Weaver</h1>
+    <p>If you have Weaver, open it there. Each invitation works once:
+      continuing in this browser makes you a new identity here and uses it
+      up.</p>
+    <p><a class="primary" data-weaver>Open in Weaver</a></p>
+    <p><a data-web data-keep>Continue in this browser</a></p>
+    <p>No Weaver yet? <a data-get-weaver>Get Weaver</a></p>
+  </section>
+  <section data-view="expired" hidden>
+    <h1>This invitation predates an upgrade</h1>
+    <p>Common Fabric has been upgraded since this invitation was made, and it
+      no longer opens. Ask whoever sent it for a new one.</p>
+  </section>
   <section data-view="in-app" hidden>
     <h1>Open this in your browser</h1>
     <p>This app's built-in browser forgets you when it closes. Copy the link

@@ -289,6 +289,7 @@ async function openIndexInvite(t, userAgent) {
 for (const [device, userAgent] of [["a Mac", MAC_UA], ["an iPhone", IPHONE_UA]]) {
   test("an index invitation on " + device + " offers Weaver with the whole link, and fetches nothing else", async (t) => {
     const { page, view, violations, requests, url } = await openIndexInvite(t, userAgent);
+    // The code stays for a retry or another device.
     assert.equal(page.url(), url);
     assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://index-join" + INDEX + "#code=s3cret");
     assert.equal(await view.locator("[data-get-weaver]").getAttribute("href"), CONFIG.getWeaver);
@@ -313,4 +314,85 @@ test("/index-join previews as an invitation to the pattern index, and preconnect
   assert.doesNotMatch(html, /An invitation to a loom/);
   assert.doesNotMatch(html, /rel="preconnect"/);
   assert.match(join, new RegExp('<link rel="preconnect" href="' + CONFIG.webWeaver + '">'));
+});
+
+const ROW_HOST = "cfs.example";
+const ROW_DID = "did:peer:3zQmNLkwzmdsicS9XYeY6Av9CLXwQGptM51831vYrorYSPda";
+const ROW_QUERY = "?" + new URLSearchParams({
+  address: "cf://" + ROW_HOST + "/" + ROW_DID + "/~space",
+  invite: "0123456789abcdef0123456789abcdef",
+  instance: "ab".repeat(32),
+});
+const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdA";
+
+async function openRow(t, url, opts = {}) {
+  const { page, violations } = await open(t, Object.assign({ known: false }, opts));
+  await page.goto(url, { waitUntil: "commit" });
+  return { page, violations };
+}
+
+test("a row invitation asks first, drops the secret from the address, and continues only on a click", async (t) => {
+  const { page, violations } = await openRow(t, origin + "/join" + ROW_QUERY + "&fbclid=X1#" + ROW_SECRET);
+  const view = page.locator('[data-view="row-join"]');
+  await view.waitFor({ state: "visible" });
+  assert.equal(page.url(), origin + "/join");
+  assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://join" + ROW_QUERY + "#" + ROW_SECRET);
+  const web = view.locator("[data-web]");
+  assert.equal(await web.getAttribute("href"), CONFIG.webWeaver + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.deepEqual(violations, []);
+  await web.click();
+  await page.waitForURL(CONFIG.webWeaver + "/**");
+  assert.equal(page.url(), CONFIG.webWeaver + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+});
+
+test("a row invitation on a Mac known to have Weaver says Opening Weaver, with the service's shell to continue in", async (t) => {
+  const { page, violations } = await openRow(t, origin + "/join" + ROW_QUERY + "#" + ROW_SECRET, { known: true });
+  const view = page.locator('[data-view="row-opening"]');
+  await view.waitFor({ state: "visible" });
+  assert.equal(await view.locator("[data-web][data-keep]").getAttribute("href"), CONFIG.webWeaver + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.equal(await view.locator("a.primary").getAttribute("href"), "fbrc://join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.match(await view.textContent(), /works once/);
+  assert.deepEqual(violations, []);
+});
+
+test("a row space link lands on Web Weaver's /space with the address", async (t) => {
+  const address = "cf://" + ROW_HOST + "/" + ROW_DID + "/~root";
+  const { page, violations } = await openRow(t, origin + "/space?" + new URLSearchParams({ address }));
+  await page.waitForURL(CONFIG.webWeaver + "/**");
+  assert.equal(page.url(), CONFIG.webWeaver + "/space?" + new URLSearchParams({ address }));
+  assert.deepEqual(violations, []);
+});
+
+test("a stale row link leaves the address bar", async (t) => {
+  const { page, violations } = await openRow(t, origin + "/join?address=x&invite=y#" + ROW_SECRET);
+  await page.locator('[data-view="stale"]').waitFor({ state: "visible" });
+  assert.equal(page.url(), origin + "/join");
+  assert.deepEqual(violations, []);
+});
+
+for (const [what, url] of [
+  ["a legacy invitation", "/join" + QUERY + "#code=s3cret"],
+  ["a row invitation", "/join" + ROW_QUERY + "&fbclid=X1#" + ROW_SECRET],
+]) {
+  test(what + " in an in-app browser keeps its address, for the app's Open in Safari", async (t) => {
+    const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0";
+    const { page, violations } = await openRow(t, origin + url, { userAgent: ua });
+    await page.locator('[data-view="in-app"]').waitFor({ state: "visible" });
+    assert.equal(page.url(), origin + url);
+    assert.deepEqual(violations, []);
+  });
+}
+
+test("a framed page does nothing", async (t) => {
+  const { page } = await open(t, { known: true });
+  await page.route(origin + "/frame", (route) => route.fulfill({
+    contentType: "text/html",
+    body: '<iframe src="/join' + ROW_QUERY + "#" + ROW_SECRET + '"></iframe>',
+  }));
+  await page.goto(origin + "/frame");
+  const frame = page.frames()[1];
+  await frame.waitForLoadState();
+  assert.equal(await frame.evaluate(() => document.documentElement.className), "");
+  assert.equal(await frame.evaluate(() => location.hash), "#" + ROW_SECRET);
+  assert.equal(await frame.locator('[data-view="row-opening"]').isVisible(), false);
 });
