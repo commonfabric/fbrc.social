@@ -41,9 +41,27 @@ function deviceOf(ua, platform, maxTouchPoints) {
 // for anything else; the service's shell checks the address again.
 var ADDRESS = /^cf:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::([1-9][0-9]{0,4}))?\/(did:peer:3zQm[1-9A-HJ-NP-Za-km-z]{44})\/(~space|~root|cfrow1:[0-9a-f]{64}|[a-z0-9]+(?:-[a-z0-9]+)*)((?:\/[A-Za-z0-9._~%-]+)*)$/;
 
+// A space's DID as labs' parseDid reads it: did:peer:3 and the base58btc of
+// a SHA-256 multihash (0x12 0x20 and 32 bytes), written canonically. Weaver
+// refuses any other, so this page must too.
+var BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+
+function peer3(did) {
+  if (!/^did:peer:3zQm[1-9A-HJ-NP-Za-km-z]{44}$/.test(did)) return false;
+  var n = BigInt(0);
+  var digits = did.slice("did:peer:3z".length);
+  for (var k = 0; k < digits.length; k++) {
+    n = n * BigInt(58) + BigInt(BASE58.indexOf(digits.charAt(k)));
+  }
+  // No leading "1", so no leading zero byte: the multihash is exactly 34
+  // bytes, starting 0x12 0x20, and its base58 is then the only one.
+  var top = n >> BigInt(256);
+  return top === BigInt(0x1220);
+}
+
 function rowAddress(text) {
   var m = text === null || text.length > 2048 ? null : ADDRESS.exec(text);
-  if (!m) return null;
+  if (!m || !peer3(m[3])) return null;
   var port = m[2] === undefined ? null : Number(m[2]);
   if (port !== null && (port > 65535 || port === 443)) return null;
   var tokens = m[5] ? m[5].slice(1).split("/") : [];
@@ -73,7 +91,7 @@ function routeOf(pathname) {
 
 // in: { pathname, search, hash, host, fresh, ua, platform, maxTouchPoints,
 //       known }
-// out: { view, redirect?, launch?, remember?, rememberOnLeave?, keepHash?,
+// out: { view, redirect?, launch?, remember?, rememberOnLeave?,
 //        web?, weaver?, link? }
 //
 // remember: Weaver itself sent the browser here, so it has Weaver.
@@ -110,8 +128,12 @@ function decide(i) {
     // invitation would, Weaver or Web Weaver; the app says whether this
     // person has access.
     var query = new URLSearchParams(i.search);
-    if (query.has("address")) return rowSpace(i, device, query.get("address"));
+    if (query.has("address")) {
+      var spaceAddress = query.getAll("address");
+      return spaceAddress.length === 1 ? rowSpace(i, device, spaceAddress[0]) : { view: "home" };
+    }
     if (!query.has("host") && !query.has("space")) return { view: "home" };
+    if (CONFIG.legacyLinks === "expired") return { view: "expired" };
     if (IN_APP.test(i.ua)) {
       return { view: "in-app", link: "https://" + i.host + "/space" + i.search };
     }
@@ -161,20 +183,19 @@ function decide(i) {
     // them. So a browser on a Mac, iPhone or iPad tries Weaver when the link
     // is opened, though one without Weaver may then say it can't open the
     // address. An app's built-in browser often refuses to open other apps, so
-    // it only offers Weaver, as every browser does. The code stays in the
-    // address for a retry or another device.
+    // it only offers Weaver, as every browser does. The link leaves the
+    // address bar as every link does; the button keeps it for a retry.
     var index = CONFIG.scheme + "://index-join" + i.search + i.hash;
     return {
       view: "index-join",
       weaver: index,
       launch: (device === "mac" || device === "ios") && i.fresh && !IN_APP.test(i.ua) ? index : null,
-      keepHash: true,
     };
   }
 
-  // Nothing is launched here, and the app's own "Open in Safari/Chrome" menu
-  // item takes the current address, so the code stays in it.
-  if (IN_APP.test(i.ua)) return { view: "in-app", link: link, keepHash: true };
+  // Nothing is launched here. The link has left the address bar, so the
+  // app's own "Open in Safari/Chrome" has nothing to open: Copy link holds it.
+  if (IN_APP.test(i.ua)) return { view: "in-app", link: link };
 
   if (route === "join") {
     if (device === "mac" && i.known) {
@@ -227,6 +248,11 @@ function canonicalSecret(text) {
 // Weaver would rather redeem there, so nothing goes on to the web without a
 // click: a known Mac launches Weaver, and every other browser asks.
 function rowJoin(i, route, device, params) {
+  // A repeated parameter is refused, as the shell, Weaver and CFS refuse it.
+  var repeated = ["address", "invite", "instance"].some(function (k) {
+    return params.getAll(k).length > 1;
+  });
+  if (repeated) return { view: "stale" };
   var address = params.get("address");
   var id = params.get("invite");
   var instance = params.get("instance");
@@ -247,7 +273,7 @@ function rowJoin(i, route, device, params) {
   var weaver = CONFIG.scheme + "://join" + tail;
 
   if (IN_APP.test(i.ua)) {
-    return { view: "in-app", link: "https://" + i.host + "/join" + tail, keepHash: true };
+    return { view: "in-app", link: "https://" + i.host + "/join" + tail };
   }
   // Web Weaver, fixed here, decides which services it supports; the
   // address's host is never where this page sends anyone.
@@ -326,11 +352,21 @@ function run(w) {
   var nav = w.performance && w.performance.getEntriesByType
     ? w.performance.getEntriesByType("navigation")[0]
     : null;
+  // A framed page does nothing, so no other site can drive it (SHARE-26).
+  if (w.top !== w.self) return;
   var loc = w.location;
+  var pathname = loc.pathname;
+  var search = loc.search;
+  var hash = loc.hash;
+  // Before anything is checked, and for every link, refused and stale ones
+  // too: the link leaves the address bar and this history entry, and is kept
+  // only in memory, so a reload, the back button, a restored tab or a look
+  // over the shoulder has nothing left to open (SHARE-27, SHARE-28).
+  if (search || hash) w.history.replaceState(null, "", pathname);
   var d = decide({
-    pathname: loc.pathname,
-    search: loc.search,
-    hash: loc.hash,
+    pathname: pathname,
+    search: search,
+    hash: hash,
     host: loc.host,
     fresh: !nav || nav.type === "navigate",
     ua: w.navigator.userAgent,
@@ -347,11 +383,6 @@ function run(w) {
     return;
   }
   if (d.remember) write(true);
-  // Keep the code only in memory from here on, so a reload, the back button or
-  // a restored tab has nothing left to open.
-  if (loc.hash && !d.keepHash) {
-    w.history.replaceState(null, "", loc.pathname + loc.search);
-  }
 
   function show() {
     var doc = w.document;

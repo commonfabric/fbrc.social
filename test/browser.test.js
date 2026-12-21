@@ -289,7 +289,8 @@ async function openIndexInvite(t, userAgent) {
 for (const [device, userAgent] of [["a Mac", MAC_UA], ["an iPhone", IPHONE_UA]]) {
   test("an index invitation on " + device + " offers Weaver with the whole link, and fetches nothing else", async (t) => {
     const { page, view, violations, requests, url } = await openIndexInvite(t, userAgent);
-    assert.equal(page.url(), url);
+    // The link leaves the address bar, as every link does.
+    assert.equal(page.url(), origin + "/index-join");
     assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://index-join" + INDEX + "#code=s3cret");
     assert.equal(await view.locator("[data-get-weaver]").getAttribute("href"), CONFIG.getWeaver);
     // Nothing on the web is offered: no Web Weaver, no commands.
@@ -316,7 +317,7 @@ test("/index-join previews as an invitation to the pattern index, and preconnect
 });
 
 const ROW_HOST = "cfs.example";
-const ROW_DID = "did:peer:3zQm" + "a".repeat(44);
+const ROW_DID = "did:peer:3zQmNLkwzmdsicS9XYeY6Av9CLXwQGptM51831vYrorYSPda";
 const ROW_QUERY = "?" + new URLSearchParams({
   address: "cf://" + ROW_HOST + "/" + ROW_DID + "/~space",
   invite: "0123456789abcdef0123456789abcdef",
@@ -334,7 +335,7 @@ test("a row invitation asks first, drops the secret from the address, and contin
   const { page, violations } = await openRow(t, origin + "/join" + ROW_QUERY + "&fbclid=X1#" + ROW_SECRET);
   const view = page.locator('[data-view="row-join"]');
   await view.waitFor({ state: "visible" });
-  assert.equal(await page.evaluate(() => location.hash), "");
+  assert.equal(page.url(), origin + "/join");
   assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://join" + ROW_QUERY + "#" + ROW_SECRET);
   const web = view.locator("[data-web]");
   assert.equal(await web.getAttribute("href"), CONFIG.webWeaver + "/join" + ROW_QUERY + "#" + ROW_SECRET);
@@ -360,4 +361,35 @@ test("a row space link lands on Web Weaver's /space with the address", async (t)
   await page.waitForURL(CONFIG.webWeaver + "/**");
   assert.equal(page.url(), CONFIG.webWeaver + "/space?" + new URLSearchParams({ address }));
   assert.deepEqual(violations, []);
+});
+
+for (const [what, url, view] of [
+  ["a stale row link", "/join?address=x&invite=y#" + ROW_SECRET, "stale"],
+  ["a legacy invitation in an in-app browser", "/join" + QUERY + "#code=s3cret", "in-app"],
+  ["a row invitation in an in-app browser", "/join" + ROW_QUERY + "#" + ROW_SECRET, "in-app"],
+]) {
+  test(what + " leaves the address bar before anything else", async (t) => {
+    const ua = view === "in-app" ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0" : MAC_UA;
+    const { page, violations } = await openRow(t, origin + url, { userAgent: ua });
+    await page.locator('[data-view="' + view + '"]').waitFor({ state: "visible" });
+    assert.equal(page.url(), origin + "/join");
+    if (view === "in-app") {
+      assert.match(await page.locator("[data-link]").textContent(), /#/);
+    }
+    assert.deepEqual(violations, []);
+  });
+}
+
+test("a framed page does nothing", async (t) => {
+  const { page } = await open(t, { known: true });
+  await page.route(origin + "/frame", (route) => route.fulfill({
+    contentType: "text/html",
+    body: '<iframe src="/join' + ROW_QUERY + "#" + ROW_SECRET + '"></iframe>',
+  }));
+  await page.goto(origin + "/frame");
+  const frame = page.frames()[1];
+  await frame.waitForLoadState();
+  assert.equal(await frame.evaluate(() => document.documentElement.className), "");
+  assert.equal(await frame.evaluate(() => location.hash), "#" + ROW_SECRET);
+  assert.equal(await frame.locator('[data-view="row-opening"]').isVisible(), false);
 });

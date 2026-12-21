@@ -53,7 +53,6 @@ test("a Mac browser known to have Weaver tries it at once, and claims nothing ye
   assert.equal(d.view, "opening");
   assert.equal(d.launch, WEAVER);
   assert.equal(d.web, WEB);
-  assert.equal(d.keepHash, undefined);
   assert.equal(d.remember, undefined);
   // Each launch must earn the remember again, so a wrong one lasts one link.
   assert.equal(d.rememberOnLeave, true);
@@ -125,8 +124,6 @@ test("an in-app browser is asked to open the link elsewhere, before anything els
   const d = visit({ ua: UA.instagram, known: true });
   assert.equal(d.view, "in-app");
   assert.equal(d.link, "https://fbrc.social/join" + SEARCH + HASH);
-  // The app's "Open in Safari" takes the current address, code included.
-  assert.equal(d.keepHash, true);
   assert.equal(d.redirect, undefined);
   assert.equal(d.launch, undefined);
 });
@@ -216,7 +213,6 @@ test("a space link never needs a code, and drops any fragment it carries", () =>
   const known = visitSpace({ hash: "#code=s3cret", known: true });
   assert.equal(known.launch, "fbrc://space" + SPACE);
   assert.equal(known.web, WEB_SPACE);
-  assert.equal(known.keepHash, undefined);
 });
 
 test("a space link's redirect target is fixed, whatever host the link names", () => {
@@ -258,19 +254,19 @@ const INDEX_WEAVER = "fbrc://index-join" + INDEX + HASH;
 test("a Mac opens Weaver for an index invitation whatever this browser knows, keeps the code, and remembers nothing", () => {
   for (const known of [true, false]) {
     assert.deepEqual(visitIndex({ known }),
-      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER, keepHash: true });
+      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER });
   }
 });
 
 test("an index invitation is only offered to Weaver on reload, back or restore", () => {
   assert.deepEqual(visitIndex({ fresh: false, known: true }),
-    { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepHash: true });
+    { view: "index-join", weaver: INDEX_WEAVER, launch: null });
 });
 
 test("an iPhone or iPad opens Weaver for an index invitation too", () => {
   for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5]]) {
     assert.deepEqual(visitIndex({ ua, maxTouchPoints }),
-      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER, keepHash: true }, ua);
+      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER }, ua);
     assert.equal(visitIndex({ ua, maxTouchPoints, fresh: false }).launch, null, ua);
   }
 });
@@ -279,14 +275,14 @@ test("off Apple devices, an index invitation offers Weaver, launches nothing, an
   for (const [ua, maxTouchPoints] of [[UA.android, 5], [UA.windows, 0]]) {
     for (const known of [true, false]) {
       assert.deepEqual(visitIndex({ ua, maxTouchPoints, known }),
-        { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepHash: true }, ua);
+        { view: "index-join", weaver: INDEX_WEAVER, launch: null }, ua);
     }
   }
 });
 
 test("an index invitation in an in-app browser offers Weaver without launching it, code and all", () => {
   assert.deepEqual(visitIndex({ ua: UA.instagram, maxTouchPoints: 5, known: true }),
-    { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepHash: true });
+    { view: "index-join", weaver: INDEX_WEAVER, launch: null });
 });
 
 test("an index invitation with no code has nothing to open", () => {
@@ -309,8 +305,7 @@ const PAIR_HASH = "#code=7KQ2M-XH4RD&host=cfs-alice.saga-castor.ts.net&did=did:k
 test("a pairing link that reaches a browser is handed to nothing, and its code is dropped from the address", () => {
   for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5], [UA.mac, 0], [UA.android, 5], [UA.windows, 0], [UA.instagram, 5]]) {
     for (const known of [true, false]) {
-      // No launch, no link to Weaver or the web, and no keepHash: run() then
-      // replaces the address with the path alone.
+      // No launch, and no link to Weaver or the web.
       assert.deepEqual(visit({ pathname: "/pair", search: "", hash: PAIR_HASH, ua, maxTouchPoints, known }), { view: "pair" }, ua);
     }
   }
@@ -320,7 +315,7 @@ test("a pairing link that reaches a browser is handed to nothing, and its code i
 // Row-runtime links, as CFS mints them on fbrc.social and labs' shell reads
 // them.
 const ROW_HOST = "cfs.example";
-const SPACE_DID = "did:peer:3zQm" + "a".repeat(44);
+const SPACE_DID = "did:peer:3zQmNLkwzmdsicS9XYeY6Av9CLXwQGptM51831vYrorYSPda";
 const ROW_ADDRESS = "cf://" + ROW_HOST + "/" + SPACE_DID + "/~space";
 const ROW_ID = "0123456789abcdef0123456789abcdef";
 const ROW_INSTANCE = "ab".repeat(32);
@@ -440,6 +435,14 @@ test("a row invitation that isn't one the shell would accept has nothing to open
     { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace(ROW_HOST, "user@" + ROW_HOST), invite: ROW_ID }) },
     { search: "?" + new URLSearchParams({ address: "https://" + ROW_HOST + "/" + SPACE_DID + "/~space", invite: ROW_ID }) },
     { search: "?" + new URLSearchParams({ address: "", invite: ROW_ID }) },
+    // DIDs of the right shape whose base58 isn't a SHA-256 multihash: too
+    // large (0x1222…) and too small (0x121e…).
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace(SPACE_DID, "did:peer:3zQm" + "1".repeat(44)), invite: ROW_ID }) },
+    { search: "?" + new URLSearchParams({ address: ROW_ADDRESS.replace(SPACE_DID, "did:peer:3zQm" + "z".repeat(44)), invite: ROW_ID }) },
+    // Repeated parameters, which the shell, Weaver and CFS refuse.
+    { search: ROW_QUERY + "&address=" + encodeURIComponent(ROW_ADDRESS) },
+    { search: ROW_QUERY + "&invite=" + ROW_ID },
+    { search: ROW_QUERY + "&instance=" + ROW_INSTANCE },
   ];
   for (const over of bad) {
     for (const pathname of ["/join", "/open"]) {
@@ -452,7 +455,7 @@ test("a row invitation that isn't one the shell would accept has nothing to open
 
 test("a row invitation in an in-app browser asks to be opened elsewhere, with a clean link", () => {
   const d = visitRow({ ua: UA.instagram, search: ROW_QUERY + "&fbclid=X1" });
-  assert.deepEqual(d, { view: "in-app", link: "https://fbrc.social/join" + ROW_TAIL, keepHash: true });
+  assert.deepEqual(d, { view: "in-app", link: "https://fbrc.social/join" + ROW_TAIL });
 });
 
 test("legacy invitations go on as before while legacyLinks is forward", () => {
@@ -508,6 +511,20 @@ test("a row space link goes on only to Web Weaver, whatever service it names", (
   const search = "?" + new URLSearchParams({ address: "cf://evil.example/" + SPACE_DID + "/~root" });
   assert.equal(visitSpace({ search }).redirect, CONFIG.webWeaver + "/space" + search);
   assert.equal(visitSpace({ search, known: true }).launch, "fbrc://space" + search);
+});
+
+test("legacy space links say to ask for a new one once legacyLinks is expired", () => {
+  withConfig({ legacyLinks: "expired" }, () => {
+    for (const known of [true, false]) {
+      assert.deepEqual(visitSpace({ known }), { view: "expired" });
+    }
+    assert.equal(visitSpace({ search: ROW_SPACE }).redirect, ROW_SHELL);
+    assert.deepEqual(visitSpace({ search: "" }), { view: "home" });
+  });
+});
+
+test("a row space link with its address repeated goes home", () => {
+  assert.deepEqual(visitSpace({ search: ROW_SPACE + "&" + ROW_SPACE.slice(1) }), { view: "home" });
 });
 
 test("a row space link that isn't a canonical address goes home", () => {
