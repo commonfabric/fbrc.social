@@ -320,11 +320,12 @@ test("a pairing link that reaches a browser is handed to nothing, and its code i
 // Row-runtime links, as CFS mints them on fbrc.social and labs' shell reads
 // them.
 const ROW_HOST = CONFIG.rowHosts[0];
-const SPACE_DID = "did:peer:2.Vz6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+const SPACE_DID = "did:peer:3zQm" + "a".repeat(44);
 const ROW_ADDRESS = "cf://" + ROW_HOST + "/" + SPACE_DID + "/~space";
 const ROW_ID = "0123456789abcdef0123456789abcdef";
 const ROW_INSTANCE = "ab".repeat(32);
-const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd";
+// As CFS mints it: token_urlsafe(32), 43 characters.
+const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdA";
 const ROW_QUERY = "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: ROW_ID, instance: ROW_INSTANCE });
 const ROW_TAIL = ROW_QUERY + "#" + ROW_SECRET;
 const ROW_WEB = "https://" + ROW_HOST + "/join" + ROW_TAIL;
@@ -355,14 +356,14 @@ test("a row invitation asks before going on, on every browser not known to have 
 
 test("a row invitation on a Mac known to have Weaver launches it, with the service's shell to continue in", () => {
   const d = visitRow({ known: true });
-  assert.deepEqual(d, { view: "opening", rememberOnLeave: true, launch: ROW_WEAVER, web: ROW_WEB });
+  assert.deepEqual(d, { view: "row-opening", weaver: ROW_WEAVER, rememberOnLeave: true, launch: ROW_WEAVER, web: ROW_WEB });
   assert.equal(visitRow({ known: true, fresh: false }).launch, null);
 });
 
 test("/open with a row invitation on a Mac launches Weaver whatever this browser knows", () => {
   for (const known of [true, false]) {
     const d = visitRow({ pathname: "/open", known });
-    assert.equal(d.view, "opening");
+    assert.equal(d.view, "row-opening");
     assert.equal(d.launch, ROW_WEAVER);
     assert.equal(d.web, ROW_WEB);
     assert.equal(d.remember, undefined);
@@ -387,6 +388,12 @@ test("a row invitation's onward link is rebuilt from address, invite and instanc
   // Reordered parameters come out in the shell's order.
   const shuffled = "?" + new URLSearchParams({ instance: ROW_INSTANCE, invite: ROW_ID, address: ROW_ADDRESS });
   assert.equal(visitRow({ search: shuffled }).web, ROW_WEB);
+});
+
+test("a canonical secret of any length from 16 bytes passes", () => {
+  for (const hash of ["#" + "A".repeat(21) + "Q", "#" + "A".repeat(24), "#" + ROW_SECRET]) {
+    assert.equal(visitRow({ hash }).view, "row-join", hash);
+  }
 });
 
 test("a row invitation without an instance is valid, and none is added", () => {
@@ -421,6 +428,10 @@ test("a row invitation that isn't one the shell would accept has nothing to open
     { hash: "#short" },
     { hash: "#code=" + ROW_SECRET },
     { hash: "#" + ROW_SECRET + "=" },
+    // Not what base64url re-encodes to: a stray length, or stray low bits.
+    { hash: "#" + ROW_SECRET + "AB" },
+    { hash: "#" + ROW_SECRET.slice(0, -1) + "B" },
+    { hash: "#" + "A".repeat(21) + "B" },
     { search: "?" + new URLSearchParams({ address: ROW_ADDRESS }) },
     { search: "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: "XYZ" }) },
     { search: "?" + new URLSearchParams({ address: ROW_ADDRESS, invite: ROW_ID.toUpperCase() }) },

@@ -316,13 +316,13 @@ test("/index-join previews as an invitation to the pattern index, and preconnect
 });
 
 const ROW_HOST = CONFIG.rowHosts[0];
-const ROW_DID = "did:peer:2.Vz6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+const ROW_DID = "did:peer:3zQm" + "a".repeat(44);
 const ROW_QUERY = "?" + new URLSearchParams({
   address: "cf://" + ROW_HOST + "/" + ROW_DID + "/~space",
   invite: "0123456789abcdef0123456789abcdef",
   instance: "ab".repeat(32),
 });
-const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCd";
+const ROW_SECRET = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-AbCdA";
 
 async function openRow(t, url, opts = {}) {
   const { page, violations } = await open(t, Object.assign({ known: false }, opts));
@@ -348,8 +348,11 @@ test("a row invitation asks first, drops the secret from the address, and contin
 
 test("a row invitation on a Mac known to have Weaver says Opening Weaver, with the service's shell to continue in", async (t) => {
   const { page, violations } = await openRow(t, origin + "/join" + ROW_QUERY + "#" + ROW_SECRET, { known: true });
-  await page.locator('[data-view="opening"]').waitFor({ state: "visible" });
-  assert.equal(await page.locator(KEEP).getAttribute("href"), "https://" + ROW_HOST + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+  const view = page.locator('[data-view="row-opening"]');
+  await view.waitFor({ state: "visible" });
+  assert.equal(await view.locator("[data-web][data-keep]").getAttribute("href"), "https://" + ROW_HOST + "/join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.equal(await view.locator("a.primary").getAttribute("href"), "fbrc://join" + ROW_QUERY + "#" + ROW_SECRET);
+  assert.match(await view.textContent(), /works once/);
   assert.deepEqual(violations, []);
 });
 

@@ -43,10 +43,11 @@ function deviceOf(ua, platform, maxTouchPoints) {
 }
 
 // A canonical cf:// address, as labs' parseAddressStrict accepts it, narrowed
-// to what a link here needs: a registered host (no IP literal), a port only
-// when it is not 443, a space DID, an entity, and path tokens. Returns null
+// to what a link here needs: a lowercase DNS name (or dotted IPv4; no
+// brackets), a port only when it is not 443, a space's did:peer:3 (labs
+// parseDid), an entity, and path tokens. Returns null
 // for anything else; the service's shell checks the address again.
-var ADDRESS = /^cf:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::([1-9][0-9]{0,4}))?\/(did:[a-z0-9]+:[A-Za-z0-9._:-]+)\/(~space|~root|cfrow1:[0-9a-f]{64}|[a-z0-9]+(?:-[a-z0-9]+)*)((?:\/[A-Za-z0-9._~%-]+)*)$/;
+var ADDRESS = /^cf:\/\/([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*)(?::([1-9][0-9]{0,4}))?\/(did:peer:3zQm[1-9A-HJ-NP-Za-km-z]{44})\/(~space|~root|cfrow1:[0-9a-f]{64}|[a-z0-9]+(?:-[a-z0-9]+)*)((?:\/[A-Za-z0-9._~%-]+)*)$/;
 
 function rowAddress(text) {
   var m = text === null || text.length > 2048 ? null : ADDRESS.exec(text);
@@ -225,6 +226,16 @@ function decide(i) {
   return { view: "redirect", redirect: web };
 }
 
+// Unpadded base64url of at least 16 bytes that re-encodes to itself, as the
+// shell requires: no length of 1 mod 4, and no stray bits in the last digit.
+function canonicalSecret(text) {
+  if (!/^[A-Za-z0-9_-]{22,}$/.test(text) || text.length % 4 === 1) return false;
+  var last = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    .indexOf(text.charAt(text.length - 1));
+  var spare = { 0: 0, 2: 15, 3: 3 }[text.length % 4];
+  return (last & spare) === 0;
+}
+
 // A row-era invitation: /join?address=cf://<service>/<space>/~space
 // &invite=<32 hex>[&instance=<64 hex>]#<base64url secret>, checked as labs'
 // consumeRowJoin checks it. Continuing in the browser creates a new identity
@@ -241,7 +252,7 @@ function rowJoin(i, route, device, params) {
     !target || target.entity !== "~space" || target.tokens.length ||
     !/^[0-9a-f]{32}$/.test(id || "") ||
     (instance !== null && !/^[0-9a-f]{64}$/.test(instance)) ||
-    !/^[A-Za-z0-9_-]{22,}$/.test(secret)
+    !canonicalSecret(secret)
   ) return { view: "stale" };
 
   // Only these, in this order: the shell refuses any other parameter, and a
@@ -260,8 +271,11 @@ function rowJoin(i, route, device, params) {
   var web = "https://" + target.authority + "/join" + tail;
 
   if (device === "mac" && (i.known || route === "open")) {
+    // Its own view: continuing spends the invitation, so it says so and
+    // Weaver stays the primary choice.
     return {
-      view: "opening",
+      view: "row-opening",
+      weaver: weaver,
       rememberOnLeave: true,
       launch: i.fresh ? weaver : null,
       web: web,
