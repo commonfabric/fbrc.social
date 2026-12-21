@@ -91,7 +91,7 @@ function routeOf(pathname) {
 
 // in: { pathname, search, hash, host, fresh, ua, platform, maxTouchPoints,
 //       known }
-// out: { view, redirect?, launch?, remember?, rememberOnLeave?,
+// out: { view, redirect?, launch?, remember?, rememberOnLeave?, keepAddress?,
 //        web?, weaver?, link? }
 //
 // remember: Weaver itself sent the browser here, so it has Weaver.
@@ -135,7 +135,7 @@ function decide(i) {
     if (!query.has("host") && !query.has("space")) return { view: "home" };
     if (CONFIG.legacyLinks === "expired") return { view: "expired" };
     if (IN_APP.test(i.ua)) {
-      return { view: "in-app", link: "https://" + i.host + "/space" + i.search };
+      return { view: "in-app", link: "https://" + i.host + "/space" + i.search, keepAddress: true };
     }
     var webSpace = CONFIG.webWeaver + "/space" + i.search;
     if (device === "mac" && i.known) {
@@ -183,19 +183,20 @@ function decide(i) {
     // them. So a browser on a Mac, iPhone or iPad tries Weaver when the link
     // is opened, though one without Weaver may then say it can't open the
     // address. An app's built-in browser often refuses to open other apps, so
-    // it only offers Weaver, as every browser does. The link leaves the
-    // address bar as every link does; the button keeps it for a retry.
+    // it only offers Weaver, as every browser does. The code stays in the
+    // address for a retry or another device.
     var index = CONFIG.scheme + "://index-join" + i.search + i.hash;
     return {
       view: "index-join",
       weaver: index,
       launch: (device === "mac" || device === "ios") && i.fresh && !IN_APP.test(i.ua) ? index : null,
+      keepAddress: true,
     };
   }
 
-  // Nothing is launched here. The link has left the address bar, so the
-  // app's own "Open in Safari/Chrome" has nothing to open: Copy link holds it.
-  if (IN_APP.test(i.ua)) return { view: "in-app", link: link };
+  // Nothing is launched here, and the app's own "Open in Safari/Chrome" menu
+  // item takes the current address, so the code stays in it.
+  if (IN_APP.test(i.ua)) return { view: "in-app", link: link, keepAddress: true };
 
   if (route === "join") {
     if (device === "mac" && i.known) {
@@ -273,7 +274,7 @@ function rowJoin(i, route, device, params) {
   var weaver = CONFIG.scheme + "://join" + tail;
 
   if (IN_APP.test(i.ua)) {
-    return { view: "in-app", link: "https://" + i.host + "/join" + tail };
+    return { view: "in-app", link: "https://" + i.host + "/join" + tail, keepAddress: true };
   }
   // Web Weaver, fixed here, decides which services it supports; the
   // address's host is never where this page sends anyone.
@@ -315,7 +316,7 @@ function rowSpace(i, device, address) {
   if (!target) return { view: "home" };
   var tail = "?" + new URLSearchParams({ address: address }).toString();
   if (IN_APP.test(i.ua)) {
-    return { view: "in-app", link: "https://" + i.host + "/space" + tail };
+    return { view: "in-app", link: "https://" + i.host + "/space" + tail, keepAddress: true };
   }
   var web = CONFIG.webWeaver + "/space" + tail;
   if (device === "mac" && i.known) {
@@ -358,11 +359,6 @@ function run(w) {
   var pathname = loc.pathname;
   var search = loc.search;
   var hash = loc.hash;
-  // Before anything is checked, and for every link, refused and stale ones
-  // too: the link leaves the address bar and this history entry, and is kept
-  // only in memory, so a reload, the back button, a restored tab or a look
-  // over the shoulder has nothing left to open (SHARE-27, SHARE-28).
-  if (search || hash) w.history.replaceState(null, "", pathname);
   var d = decide({
     pathname: pathname,
     search: search,
@@ -374,6 +370,16 @@ function run(w) {
     maxTouchPoints: w.navigator.maxTouchPoints || 0,
     known: read(),
   });
+
+  // decide() is pure, so this still comes before the page acts on anything.
+  // Every link, refused and stale ones too, leaves the address bar and this
+  // history entry and is kept only in memory, so a reload, the back button,
+  // a restored tab or a look over the shoulder has nothing left to open
+  // (SHARE-27, SHARE-28). Two keep it: an app's built-in browser, whose own
+  // "Open in Safari/Chrome" takes the current address and is the main way
+  // out of it, and a pattern-index invitation, which nothing on the web
+  // redeems and which stays for a retry or another device.
+  if ((search || hash) && !d.keepAddress) w.history.replaceState(null, "", pathname);
 
   // Set before the body draws: hides the fallback that shows only if this
   // script never runs.

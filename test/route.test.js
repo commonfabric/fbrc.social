@@ -124,6 +124,8 @@ test("an in-app browser is asked to open the link elsewhere, before anything els
   const d = visit({ ua: UA.instagram, known: true });
   assert.equal(d.view, "in-app");
   assert.equal(d.link, "https://fbrc.social/join" + SEARCH + HASH);
+  // The app's "Open in Safari" takes the current address, code included.
+  assert.equal(d.keepAddress, true);
   assert.equal(d.redirect, undefined);
   assert.equal(d.launch, undefined);
 });
@@ -254,19 +256,19 @@ const INDEX_WEAVER = "fbrc://index-join" + INDEX + HASH;
 test("a Mac opens Weaver for an index invitation whatever this browser knows, keeps the code, and remembers nothing", () => {
   for (const known of [true, false]) {
     assert.deepEqual(visitIndex({ known }),
-      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER });
+      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER, keepAddress: true });
   }
 });
 
 test("an index invitation is only offered to Weaver on reload, back or restore", () => {
   assert.deepEqual(visitIndex({ fresh: false, known: true }),
-    { view: "index-join", weaver: INDEX_WEAVER, launch: null });
+    { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepAddress: true });
 });
 
 test("an iPhone or iPad opens Weaver for an index invitation too", () => {
   for (const [ua, maxTouchPoints] of [[UA.iphone, 5], [UA.ipad, 5]]) {
     assert.deepEqual(visitIndex({ ua, maxTouchPoints }),
-      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER }, ua);
+      { view: "index-join", weaver: INDEX_WEAVER, launch: INDEX_WEAVER, keepAddress: true }, ua);
     assert.equal(visitIndex({ ua, maxTouchPoints, fresh: false }).launch, null, ua);
   }
 });
@@ -275,14 +277,14 @@ test("off Apple devices, an index invitation offers Weaver, launches nothing, an
   for (const [ua, maxTouchPoints] of [[UA.android, 5], [UA.windows, 0]]) {
     for (const known of [true, false]) {
       assert.deepEqual(visitIndex({ ua, maxTouchPoints, known }),
-        { view: "index-join", weaver: INDEX_WEAVER, launch: null }, ua);
+        { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepAddress: true }, ua);
     }
   }
 });
 
 test("an index invitation in an in-app browser offers Weaver without launching it, code and all", () => {
   assert.deepEqual(visitIndex({ ua: UA.instagram, maxTouchPoints: 5, known: true }),
-    { view: "index-join", weaver: INDEX_WEAVER, launch: null });
+    { view: "index-join", weaver: INDEX_WEAVER, launch: null, keepAddress: true });
 });
 
 test("an index invitation with no code has nothing to open", () => {
@@ -455,7 +457,7 @@ test("a row invitation that isn't one the shell would accept has nothing to open
 
 test("a row invitation in an in-app browser asks to be opened elsewhere, with a clean link", () => {
   const d = visitRow({ ua: UA.instagram, search: ROW_QUERY + "&fbclid=X1" });
-  assert.deepEqual(d, { view: "in-app", link: "https://fbrc.social/join" + ROW_TAIL });
+  assert.deepEqual(d, { view: "in-app", link: "https://fbrc.social/join" + ROW_TAIL, keepAddress: true });
 });
 
 test("legacy invitations go on as before while legacyLinks is forward", () => {

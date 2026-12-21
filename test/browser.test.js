@@ -289,8 +289,8 @@ async function openIndexInvite(t, userAgent) {
 for (const [device, userAgent] of [["a Mac", MAC_UA], ["an iPhone", IPHONE_UA]]) {
   test("an index invitation on " + device + " offers Weaver with the whole link, and fetches nothing else", async (t) => {
     const { page, view, violations, requests, url } = await openIndexInvite(t, userAgent);
-    // The link leaves the address bar, as every link does.
-    assert.equal(page.url(), origin + "/index-join");
+    // The code stays for a retry or another device.
+    assert.equal(page.url(), url);
     assert.equal(await view.locator("[data-weaver]").getAttribute("href"), "fbrc://index-join" + INDEX + "#code=s3cret");
     assert.equal(await view.locator("[data-get-weaver]").getAttribute("href"), CONFIG.getWeaver);
     // Nothing on the web is offered: no Web Weaver, no commands.
@@ -363,19 +363,22 @@ test("a row space link lands on Web Weaver's /space with the address", async (t)
   assert.deepEqual(violations, []);
 });
 
-for (const [what, url, view] of [
-  ["a stale row link", "/join?address=x&invite=y#" + ROW_SECRET, "stale"],
-  ["a legacy invitation in an in-app browser", "/join" + QUERY + "#code=s3cret", "in-app"],
-  ["a row invitation in an in-app browser", "/join" + ROW_QUERY + "#" + ROW_SECRET, "in-app"],
+test("a stale row link leaves the address bar", async (t) => {
+  const { page, violations } = await openRow(t, origin + "/join?address=x&invite=y#" + ROW_SECRET);
+  await page.locator('[data-view="stale"]').waitFor({ state: "visible" });
+  assert.equal(page.url(), origin + "/join");
+  assert.deepEqual(violations, []);
+});
+
+for (const [what, url] of [
+  ["a legacy invitation", "/join" + QUERY + "#code=s3cret"],
+  ["a row invitation", "/join" + ROW_QUERY + "&fbclid=X1#" + ROW_SECRET],
 ]) {
-  test(what + " leaves the address bar before anything else", async (t) => {
-    const ua = view === "in-app" ? "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0" : MAC_UA;
+  test(what + " in an in-app browser keeps its address, for the app's Open in Safari", async (t) => {
+    const ua = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 Instagram 350.0";
     const { page, violations } = await openRow(t, origin + url, { userAgent: ua });
-    await page.locator('[data-view="' + view + '"]').waitFor({ state: "visible" });
-    assert.equal(page.url(), origin + "/join");
-    if (view === "in-app") {
-      assert.match(await page.locator("[data-link]").textContent(), /#/);
-    }
+    await page.locator('[data-view="in-app"]').waitFor({ state: "visible" });
+    assert.equal(page.url(), origin + url);
     assert.deepEqual(violations, []);
   });
 }
